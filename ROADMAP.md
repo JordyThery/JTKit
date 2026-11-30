@@ -675,11 +675,12 @@ When every app has adopted steps 1–11, the step 12 findings Jordy chose are fi
 Before any app is released or updated, in this order:
 1. Its **release check** (step 11) passes, including the live sandbox checks. A partial run (`release-check.sh --only <test>`, JTKit 1.3.0, for fixing one test; its report says "Partial run, not a release check") never counts: the release needs one full run that passes, of the commit being released (decided by Jordy on 2026-11-02).
 2. A **full apple-design review** of the whole app. Accessibility findings are fixed; Jordy decides on the rest.
+   - Next to it, a code-level pass with **Apple HIG Review** (the apple-hig-review plugin): `/apple-hig-review:review --areas accessibility,feedback-flows,layout-navigation`, before every minor or major release and whenever a feature adds or reworks screens. Patch releases skip it, like the apple-design review. The safe fixes in its patch (`hig-review/fixes.patch`) are applied after reading them; its design calls go to Jordy, like the rest of the design review’s findings. Each run’s `hig-review/REPORT.md` is copied to `~/Developer/_release-gate/` under the app’s name and date (for example `Checkpoint-HIG-2026-12-01.md`); `hig-review/` is in every repo’s `.gitignore`. Jordy is asked before a review, as for the release checks; once he says go, it may run unattended (added by Jordy on 2026-11-30).
 3. An **independent code review** of the whole app (Claude Fable, run separately), after which Jordy decides what gets fixed.
 4. **Jordy’s check by hand**, then tag and release.
 5. **Website**: in the same release, the app's card on apps.html and its own page, if it has one, are checked and changed through a pull request on the jordythery.be repo (rules in its CLAUDE.md). Jordy merges, which publishes the site.
 Until step 11 exists, 1 means build, unit tests and the live checks Jordy asks for.
-Exception (decided by Jordy on 2026-11-01): a patch release that only fixes regressions found in an app's regression review goes through 1 (release check) and 4 (Jordy's check by hand); 2 (apple-design review) and 3 (independent code review) are skipped.
+Exception (decided by Jordy on 2026-11-01): a patch release that only fixes regressions found in an app's regression review goes through 1 (release check) and 4 (Jordy's check by hand); 2 (apple-design review and Apple HIG Review) and 3 (independent code review) are skipped.
 Not in the gate: Profile2Blueprint and Blueprint Managed Preferences Editor, archived on 2026-11-11.
 
 ### After 1.0

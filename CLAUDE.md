@@ -69,7 +69,7 @@ Open `~/Developer/Apps.xcworkspace`. Because JTKit is in that workspace as a loc
 
 ## Releasing an app
 
-Follow the release gate in ROADMAP.md: release check passes (including live sandbox checks), a full apple-design review of the app, an independent code review of the app, then Jordy’s check by hand. Only then tag and release. Build the release from the app’s own project, so it uses the published JTKit version.
+Follow the release gate in ROADMAP.md: release check passes (including live sandbox checks), a full apple-design review of the app with an Apple HIG Review code pass next to it (`/apple-hig-review:review --areas accessibility,feedback-flows,layout-navigation`; minor and major releases and reworked screens, not patches; ask Jordy first; REPORT.md copied to `_release-gate/`), an independent code review of the app, then Jordy’s check by hand. Only then tag and release. Build the release from the app’s own project, so it uses the published JTKit version.
 
 **Signing and notarization are Jordy’s** (decided by Jordy on 2026-11-23). Jordy archives, signs with Developer ID, notarizes and staples every release himself in Xcode, and supplies the notarized app. Claude never signs or notarizes, never runs a notarization script and never suggests a notary profile. This applies to every app released as a notarized download (not to the App Store and TestFlight apps). Claude’s steps, with the app Jordy supplies:
 
