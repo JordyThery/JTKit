@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.14.0 (2026-11-30)
+A minor release: new API, all of it opt-in. Code written for 1.13 compiles unchanged, and without the new options
+every client retries exactly as in 1.13.2.
+
+### Added
+- `JamfAvailability`, a connection’s shared “Jamf is unavailable” state, and `HTTPClient.useAvailability(_:)`. Only a
+  client given one changes: a 503, or a web page on any server error, isn’t tried again; it marks the connection and is
+  thrown without its body. While the connection is marked, reads are held back without being sent (`JamfUnavailable`,
+  with the time of the next try) for 30, 60, 120 and then 180 seconds; when a hold ends, one read goes as the probe, and
+  any real answer ends the hold. Writes are never held. Declaration Reporting’s 503 (`ddm/report/…`) is its throttle:
+  thrown at once, the connection’s state left alone.
+- `RetryRules.offlineIsADrop` (default true): false makes `.notConnectedToInternet` final, so a read fails at once
+  instead of after the retries’ waits.
+- `JamfPlatform.TokenProvider.scope`: the `scope` claim of the last OAuth token answer (the Platform API lists the
+  integration’s Jamf Account permissions there), and `TokenProvider.scope(in:)` to read it from an answer.
+- `JamfPlatform.Client.confirmedMissing`, put on every error the client throws as `APIError.confirmedMissing`: which of
+  the error’s permissions the app knows are missing. Jamf’s 403 doesn’t say which one is.
+- `JamfPlatform.PermissionCheck.allowedNotFoundCodes`: the error codes of a 404 only a reader with the permission gets
+  (Security Cloud’s `SEARCH_DOMAIN_NOT_SET`), so the check counts as allowed.
+- `JamfPlatform.Client.lenientMobileDeviceList(_:)`: the mobile device list (`v2/mobile-devices/detail`) with
+  `exception-handling=LENIENT`, where one device Jamf Pro can’t process gives null sections instead of a 500 for the
+  page. Opt-in per request: JTKit’s own lookups by serial number and UDID match on the hardware section, where a null
+  section would read as “not found”, so they keep Jamf’s strict default.
+- `JamfPro.Computer.OperatingSystem.fileVault2Status`: Jamf Pro’s “FileVault 2 Status” (`ALL_ENCRYPTED`, …), read
+  from the OPERATING_SYSTEM section. `DiskEncryption.fileVault2Enabled` stays as Jamf sends it.
+- `KeychainSecretStore.Accessibility.whenUnlockedThisDeviceOnly`, for new items an app chooses to keep out of backups
+  and migrations. The default (`.systemDefault`) and existing items are unchanged.
+- `MockResponse.delay` (`JTKitTestSupport`): an answer that comes later, while other requests run.
+
+### Changed
+- An error thrown for a server error (5xx) whose body is a web page carries no body, so no HTML or CSS becomes error
+  text. The activity log keeps the answer as it came. JSON error bodies, and other statuses, are unchanged.
+- Never recorded (`SensitiveRequests`): the Platform API sign-in (`/auth/token`), a LAPS account’s `…/audit`, the GSX
+  connection, the SSO certificate, the SMTP server, Classic policies and configuration profiles (computer and mobile
+  device), Security Cloud, Remote Assist and Jamf Protect’s history. The patterns are `NSRegularExpression`s.
+- `Redaction` hides a script’s contents (`scriptContents`, `script_contents`, `script_contents_encoded`), as Jamf
+  Pro’s script and extension attribute lists return them.
+- `IdentifierMasker`: a Classic record’s `general` section (`computer`, `computer_history`, `mobile_device`,
+  `mobile_device_history`) is the device, so a policy log’s Mac name is masked without its serial number.
+- Demo Mode: the LAPS settings carry `autoRotateEnabled` and `autoRotateExpirationTime`, as a tenant answers them, and
+  the demo Blueprint’s passcode component is in Jamf’s documented shape (`version`, each setting with `Included` and
+  `Value`).
+- Shared state that sat behind `nonisolated(unsafe)` or an `@unchecked Sendable` class (the test-run and demo
+  networks’ routes, the demo Platform API servers, the Blueprint deploy baselines, the computer paths per server,
+  `MockURLProtocol` and `MockServer`) is behind `OSAllocatedUnfairLock`.
+
 ## 1.13.2 (2026-11-27)
 A patch release. Code written for 1.13 compiles unchanged.
 

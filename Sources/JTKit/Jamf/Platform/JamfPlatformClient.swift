@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension JamfPlatform {
     /// Talks to the Jamf Platform API for one connection, on JTKit’s
@@ -30,6 +31,10 @@ extension JamfPlatform {
         /// How the client signs in; decides the wording of Jamf Pro’s
         /// sign-in and privilege hints.
         public let signIn: SignInMethod
+        /// Which permissions the app knows are missing, given the ones a
+        /// request needs; put on every error the client throws
+        /// (`APIError.confirmedMissing`). Nil: none known.
+        public var confirmedMissing: (@Sendable ([String]) -> [String])?
         let http: HTTPClient
         /// The recorder under the client, for the few requests that don’t go
         /// through it (e.g. images on another host).
@@ -178,6 +183,23 @@ extension JamfPlatform {
             return response
         }
 
+        /// The mobile device list (`v2/mobile-devices/detail`, through the
+        /// gateway or straight to Jamf Pro) with `exception-handling=LENIENT`:
+        /// one device Jamf Pro can’t process gives null sections instead of a
+        /// 500 for the whole page. Opt-in per request, because a null section
+        /// then reads as missing: JTKit’s lookups match on the hardware
+        /// section’s serial number, so they keep the strict default. Any other
+        /// request, or one that already sets `exception-handling`, is returned
+        /// as it is.
+        public static func lenientMobileDeviceList(_ request: HTTPRequest) -> HTTPRequest {
+            let path = request.path.hasPrefix("/") ? String(request.path.dropFirst()) : request.path
+            guard request.method.uppercased() == "GET", ["pro/v2/mobile-devices/detail", "api/v2/mobile-devices/detail"].contains(path),
+                  !request.query.contains(where: { $0.name == "exception-handling" }) else { return request }
+            var lenient = request
+            lenient.query.append(URLQueryItem(name: "exception-handling", value: "LENIENT"))
+            return lenient
+        }
+
         /// Sends the request; a computer request to `v4` goes to the `v1`
         /// paths on a Jamf Pro older than 11.30.0 (see `ComputersAPIVersion`).
         /// The app’s allow-list decides on the request the app made (the
@@ -266,6 +288,7 @@ extension JamfPlatform {
             var annotated = error
             annotated.server = server
             annotated.signIn = signIn
+            annotated.confirmedMissing = confirmedMissing
             annotated.appHints += hints(error).filter { !annotated.appHints.contains($0) }
             return annotated
         }
@@ -282,47 +305,50 @@ extension JamfPlatform {
 /// exists from Jamf Pro 11.30.0; an older server gets the `v1` paths. Decided
 /// by the server’s version, never by a 404 (which also means "no such
 /// computer"). Remove once Jamf removes the `v1` computer paths.
-nonisolated final class ComputersAPIVersion: @unchecked Sendable {
+nonisolated final class ComputersAPIVersion: Sendable {
     enum Version { case v1, v4 }
 
     static let shared = ComputersAPIVersion()
 
-    private let lock = NSLock()
-    private var known: [String: Version] = [:]
-    private var probes: [String: Task<Version?, Never>] = [:]
-    private var failedAt: [String: Date] = [:]
+    private struct State {
+        var known: [String: Version] = [:]
+        var probes: [String: Task<Version?, Never>] = [:]
+        var failedAt: [String: Date] = [:]
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
     /// How long a probe that got no answer isn’t repeated.
     static let retryAfterFailure: TimeInterval = 60
 
     func known(for server: String) -> Version? {
-        lock.withLock { known[server] }
+        state.withLock { $0.known[server] }
     }
 
     func set(_ version: Version, for server: String) {
-        lock.withLock { known[server] = version }
+        state.withLock { $0.known[server] = version }
     }
 
     /// The server’s paths: known, or from one probe shared by every request
     /// waiting for it. A probe without an answer gives `v4` and isn’t
     /// repeated for `retryAfterFailure`.
     func version(for server: String, now: Date = Date(), probe: @escaping @Sendable () async -> Version?) async -> Version {
-        let task: Task<Version?, Never>? = lock.withLock {
-            if known[server] != nil { return nil }
-            if let failed = failedAt[server], now.timeIntervalSince(failed) < Self.retryAfterFailure { return nil }
-            if let running = probes[server] { return running }
+        let task: Task<Version?, Never>? = state.withLock { state in
+            if state.known[server] != nil { return nil }
+            if let failed = state.failedAt[server], now.timeIntervalSince(failed) < Self.retryAfterFailure { return nil }
+            if let running = state.probes[server] { return running }
             let started = Task { await probe() }
-            probes[server] = started
+            state.probes[server] = started
             return started
         }
         guard let task else { return known(for: server) ?? .v4 }
         let result = await task.value
-        lock.withLock {
-            probes[server] = nil
+        state.withLock { state in
+            state.probes[server] = nil
             if let result {
-                known[server] = result
-                failedAt[server] = nil
+                state.known[server] = result
+                state.failedAt[server] = nil
             } else {
-                failedAt[server] = now
+                state.failedAt[server] = now
             }
         }
         return result ?? .v4
@@ -330,9 +356,9 @@ nonisolated final class ComputersAPIVersion: @unchecked Sendable {
 
     /// Tests only.
     func forget(_ server: String) {
-        lock.withLock {
-            known[server] = nil
-            failedAt[server] = nil
+        state.withLock { state in
+            state.known[server] = nil
+            state.failedAt[server] = nil
         }
     }
 

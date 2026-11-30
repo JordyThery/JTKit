@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// A captured request, with the body read out of `httpBodyStream`.
 public struct RecordedRequest: Sendable {
@@ -28,6 +29,9 @@ public struct MockResponse: Sendable {
     /// Set by `redirect(_:to:)`: the session is told to go there, as a real
     /// server’s redirect would, so the client’s redirect rule is applied.
     public var redirectTarget: URL?
+    /// How long the answer takes, for timing tests. Delivered later on the
+    /// loading thread, so other requests run meanwhile, as against a real server.
+    public var delay: TimeInterval = 0
 
     public init(status: Int, headers: [String: String] = ["Content-Type": "application/json"], body: Data) {
         self.status = status
@@ -59,19 +63,22 @@ public struct MockResponse: Sendable {
 public final class MockURLProtocol: URLProtocol, @unchecked Sendable {
     public typealias Handler = @Sendable (RecordedRequest) throws -> MockResponse
 
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var handler: Handler?
-    nonisolated(unsafe) private static var recorded: [RecordedRequest] = []
+    private struct State {
+        var handler: Handler?
+        var recorded: [RecordedRequest] = []
+    }
+
+    private static let state = OSAllocatedUnfairLock(initialState: State())
 
     public static func install(_ handler: @escaping Handler) {
-        lock.withLock {
-            self.handler = handler
-            recorded = []
+        state.withLock { state in
+            state.handler = handler
+            state.recorded = []
         }
     }
 
     public static var requests: [RecordedRequest] {
-        lock.withLock { recorded }
+        state.withLock { $0.recorded }
     }
 
     public static func makeSession() -> URLSession {
@@ -97,9 +104,9 @@ public final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         if let serverID {
             handler = MockServer.route(serverID, recordedRequest)
         } else {
-            handler = Self.lock.withLock { () -> Handler? in
-                Self.recorded.append(recordedRequest)
-                return Self.handler
+            handler = Self.state.withLock { state -> Handler? in
+                state.recorded.append(recordedRequest)
+                return state.handler
             }
         }
 
@@ -109,6 +116,16 @@ public final class MockURLProtocol: URLProtocol, @unchecked Sendable {
             let response = HTTPURLResponse(
                 url: recordedRequest.url, statusCode: mock.status, httpVersion: "HTTP/1.1", headerFields: mock.headers
             )!
+            if mock.delay > 0, mock.redirectTarget == nil {
+                // answered later on this loading thread; the custom protocols share one thread, so a sleep here would queue every request
+                pending = (response, mock.body)
+                loadingThread = Thread.current
+                DispatchQueue.global().asyncAfter(deadline: .now() + mock.delay) { [self] in
+                    guard let loadingThread else { return }
+                    perform(#selector(deliverPending), on: loadingThread, with: nil, waitUntilDone: false)
+                }
+                return
+            }
             if let target = mock.redirectTarget {
                 var redirected = request
                 redirected.url = target
@@ -126,7 +143,22 @@ public final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
-    override public func stopLoading() {}
+    /// A delayed answer, until it is delivered.
+    private var pending: (HTTPURLResponse, Data)?
+    /// The thread that started loading, where the delayed answer is delivered.
+    private var loadingThread: Thread?
+
+    @objc private func deliverPending() {
+        guard let (response, body) = pending else { return }
+        pending = nil
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override public func stopLoading() {
+        pending = nil
+    }
 
     private static func readStream(_ stream: InputStream?) -> Data {
         guard let stream else { return Data() }
@@ -151,42 +183,45 @@ public final class MockURLProtocol: URLProtocol, @unchecked Sendable {
 /// let client = HTTPClient(…, recorder: RequestRecorder(session: server.session, log: nil))
 /// #expect(server.requests.count == 1)
 /// ```
-public final class MockServer: @unchecked Sendable {
+public final class MockServer: Sendable {
     static let header = "X-JTKit-Mock-Server"
 
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var servers: [String: MockServer] = [:]
+    private static let servers = OSAllocatedUnfairLock<[String: MockServer]>(initialState: [:])
+
+    private struct State {
+        var handler: MockURLProtocol.Handler
+        var recorded: [RecordedRequest] = []
+    }
 
     private let id = UUID().uuidString
-    private let lock = NSLock()
-    private var handler: MockURLProtocol.Handler
-    private var recorded: [RecordedRequest] = []
+    private let state: OSAllocatedUnfairLock<State>
     public let session: URLSession
 
     public init(_ handler: @escaping MockURLProtocol.Handler) {
-        self.handler = handler
+        state = OSAllocatedUnfairLock(initialState: State(handler: handler))
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
         configuration.httpAdditionalHeaders = [Self.header: id]
         session = URLSession(configuration: configuration)
-        Self.lock.withLock { Self.servers[id] = self }
+        let id = id
+        Self.servers.withLock { $0[id] = self }
     }
 
     /// Replaces the handler, e.g. for the second half of a test.
     public func respond(_ handler: @escaping MockURLProtocol.Handler) {
-        lock.withLock { self.handler = handler }
+        state.withLock { $0.handler = handler }
     }
 
     /// Every request received, oldest first.
     public var requests: [RecordedRequest] {
-        lock.withLock { recorded }
+        state.withLock { $0.recorded }
     }
 
     static func route(_ id: String, _ request: RecordedRequest) -> MockURLProtocol.Handler? {
-        guard let server = lock.withLock({ servers[id] }) else { return nil }
-        return server.lock.withLock {
-            server.recorded.append(request)
-            return server.handler
+        guard let server = servers.withLock({ $0[id] }) else { return nil }
+        return server.state.withLock { state in
+            state.recorded.append(request)
+            return state.handler
         }
     }
 }

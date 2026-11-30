@@ -105,6 +105,9 @@ public nonisolated struct IdentifierMasker: Sendable {
         "WiFiMAC", "bluetoothMAC",
     ].map { $0.lowercased() })
 
+    /// Classic API records whose `general` section is the device itself.
+    static let classicRecords: Set<String> = ["computer_history", "computer", "mobile_device", "mobile_device_history"]
+
     /// Keys that clearly hold a device’s name.
     static let deviceNameKeys: Set<String> = ["devicename", "device_name", "computername", "computer_name"]
 
@@ -188,7 +191,10 @@ public nonisolated struct IdentifierMasker: Sendable {
         let children = (element.children ?? []).compactMap { $0 as? XMLElement }
         let leaves = children.filter { ($0.children ?? []).allSatisfy { $0.kind == .text } }
         let elementName = element.name?.lowercased() ?? ""
+        // a Classic record’s `general` section names the device even without
+        // its serial (a computer’s policy logs)
         let isDeviceRecord = leaves.contains { deviceKeys.contains($0.name?.lowercased() ?? "") }
+            || (elementName == "general" && classicRecords.contains(element.parent?.name?.lowercased() ?? ""))
         for leaf in leaves {
             let name = leaf.name ?? ""
             let value = leaf.stringValue ?? ""

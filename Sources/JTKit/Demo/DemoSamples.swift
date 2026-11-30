@@ -78,7 +78,13 @@ public nonisolated enum DemoSamples {
                       groups: [salesIPads], created: "2026-09-02T08:05:51.330Z", updated: "2026-09-02T08:05:51.330Z",
                       state: "DEPLOYED", lastDeployment: "2026-09-02T08:06:03.775Z",
                       components: [
-                        component("com.jamf.ddm.passcode-settings", ["minimumLength": .number(.init(6)), "requireAlphanumeric": .bool(false)]),
+                        // in Jamf’s documented shape: a version, and each setting with Included and Value
+                        component("com.jamf.ddm.passcode-settings", [
+                            "version": .number(.init(2)),
+                            "MinimumLength": .object(LosslessJSON.Object(["Included": .bool(true), "Value": .number(.init(6))])),
+                            "MaximumFailedAttempts": .object(LosslessJSON.Object(["Included": .bool(true), "Value": .number(.init(10))])),
+                            "RequireAlphanumericPasscode": .object(LosslessJSON.Object(["Included": .bool(true), "Value": .bool(false)])),
+                        ]),
                         strict([iPadAppSettings]),
                       ]),
             blueprint(0xb004, "Contoso – New Hire Macs", description: "Draft, not deployed yet",

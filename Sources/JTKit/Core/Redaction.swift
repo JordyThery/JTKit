@@ -68,11 +68,13 @@ public nonisolated enum Redaction {
     /// Keys whose whole value is replaced as one block: personal information
     /// about a person or a place (Checkpoint), and Jamf Pro extension
     /// attributes, which hold whatever an administrator’s script reports and
-    /// so can hold a secret no key list finds.
+    /// so can hold a secret no key list finds. Also a script’s contents,
+    /// which Jamf Pro’s script and extension attribute lists return.
     static let personalKeys: Set<String> = Set([
         "owner", "notes", "userAndLocation", "location",
         "actorName", "actorId", "subjectName",
         "extensionAttributes", "extension_attributes",
+        "scriptContents", "script_contents", "script_contents_encoded",
     ].map { $0.lowercased() })
 
     /// Headers hidden entirely, except that Authorization and

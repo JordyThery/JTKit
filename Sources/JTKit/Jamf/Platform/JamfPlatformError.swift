@@ -141,6 +141,11 @@ extension JamfPlatform {
         /// Usually one; an MDM command needs two (View MDM command information,
         /// and the command’s own).
         public var privileges: [JamfPro.Privilege]
+        /// Which of `permissions` the app knows are missing (its token or its
+        /// permission check says so); the client sets it from its own
+        /// `confirmedMissing`. Nil: the app doesn’t know, and Jamf’s 403
+        /// doesn’t say which permission is missing.
+        public var confirmedMissing: (@Sendable ([String]) -> [String])?
         /// The Jamf Account permissions the request needs on the Platform API,
         /// e.g. `device-actions:execute`, named in the hint when the gateway
         /// refuses it (403). Empty: the hint names no permission.

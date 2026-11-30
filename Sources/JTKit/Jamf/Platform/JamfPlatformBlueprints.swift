@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - Models
 
@@ -472,23 +473,21 @@ extension JamfPlatform {
 
 /// The Blueprint state `startDeployment` read before its deploy, for the
 /// watch that follows (also when the app keeps only `previousStart`).
-nonisolated final class DeploymentBaselines: @unchecked Sendable {
+nonisolated final class DeploymentBaselines: Sendable {
     static let shared = DeploymentBaselines()
-    private let lock = NSLock()
-    private var states: [String: JamfPlatform.BlueprintState] = [:]
+    private let states = OSAllocatedUnfairLock<[String: JamfPlatform.BlueprintState]>(initialState: [:])
 
     func set(_ state: JamfPlatform.BlueprintState?, for key: String) {
-        lock.withLock { states[key] = state }
+        states.withLock { $0[key] = state }
     }
 
     func state(for key: String) -> JamfPlatform.BlueprintState? {
-        lock.withLock { states[key] }
+        states.withLock { $0[key] }
     }
 
-    final class Flag: @unchecked Sendable {
-        private let lock = NSLock()
-        private var value = false
-        func set() { lock.withLock { value = true } }
-        var isSet: Bool { lock.withLock { value } }
+    final class Flag: Sendable {
+        private let value = OSAllocatedUnfairLock(initialState: false)
+        func set() { value.withLock { $0 = true } }
+        var isSet: Bool { value.withLock { $0 } }
     }
 }

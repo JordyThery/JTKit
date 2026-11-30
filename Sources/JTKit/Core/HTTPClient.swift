@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// One request to a service, relative to the client’s base URL.
 public nonisolated struct HTTPRequest: Sendable {
@@ -217,6 +218,10 @@ public nonisolated struct RetryRules: Sendable, Hashable {
     /// Business and Apple School Manager answer their limit by dropping the
     /// connection, in more than one way.
     public let everyNetworkErrorIsADrop: Bool
+    /// Being offline (`.notConnectedToInternet`) counts as a short drop worth
+    /// another try. False: that answer is final until the connection is
+    /// back, so a read fails at once instead of after the waits.
+    public let offlineIsADrop: Bool
 
     public static let standard = RetryRules()
 
@@ -230,19 +235,28 @@ public nonisolated struct RetryRules: Sendable, Hashable {
 
     public init(maxAttempts: Int = 4, firstWait: TimeInterval = 1, randomness: TimeInterval = 0.5,
                 longestWait: TimeInterval = RetryRules.defaultLongestWait,
-                fixedWaits: [TimeInterval]? = nil, everyNetworkErrorIsADrop: Bool = false) {
+                fixedWaits: [TimeInterval]? = nil, everyNetworkErrorIsADrop: Bool = false, offlineIsADrop: Bool = true) {
         self.maxAttempts = maxAttempts
         self.firstWait = firstWait
         self.randomness = randomness
         self.longestWait = longestWait
         self.fixedWaits = fixedWaits
         self.everyNetworkErrorIsADrop = everyNetworkErrorIsADrop
+        self.offlineIsADrop = offlineIsADrop
     }
 
-    /// Short network drops worth another try.
+    /// Short network drops worth another try (being offline too, unless
+    /// `offlineIsADrop` is false).
     static let networkDrops: Set<URLError.Code> = [
         .timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed, .notConnectedToInternet,
     ]
+
+    /// Whether a network error is worth another try under these rules.
+    func isDrop(_ code: URLError.Code) -> Bool {
+        if everyNetworkErrorIsADrop { return true }
+        if code == .notConnectedToInternet { return offlineIsADrop }
+        return Self.networkDrops.contains(code)
+    }
 
     /// The wait after a failed attempt (1, 2, …) without `Retry-After`.
     /// - Parameter random: between 0 and 1.
@@ -353,6 +367,9 @@ public actor HTTPClient {
     private var inProgress = 0
     private var waitingTurns: [(id: UUID, turn: CheckedContinuation<Void, any Error>)] = []
     private let rules: RetryRules
+    /// The connection’s shared “Jamf is unavailable” state, when the app
+    /// gave one (`useAvailability(_:)`); nil: retries as always.
+    private nonisolated let availabilityBox = OSAllocatedUnfairLock<JamfAvailability?>(initialState: nil)
     private let sleep: @Sendable (Duration) async throws -> Void
     private let random: @Sendable () -> Double
     private let now: @Sendable () -> Date
@@ -436,6 +453,17 @@ public actor HTTPClient {
         self.now = now
     }
 
+    /// Opts this client in to the connection’s shared “Jamf is unavailable”
+    /// state. From then on a 503, or a web page on any server error, isn’t
+    /// tried again: it marks the connection and is thrown without its body.
+    /// While the connection is marked, reads are held back without being
+    /// sent (`JamfUnavailable`) until one probe gets a real answer.
+    /// Declaration Reporting’s 503 (`ddm/report/…`) is its throttle: thrown
+    /// at once, the connection’s state left alone.
+    public nonisolated func useAvailability(_ availability: JamfAvailability) {
+        availabilityBox.withLock { $0 = availability }
+    }
+
     /// The full address of a request.
     public nonisolated func url(for request: HTTPRequest) throws -> URL {
         let path = try mapped(request.path)
@@ -506,6 +534,23 @@ public actor HTTPClient {
             throw HTTPError.refused(method: request.method, path: request.path)
         }
         let url = try url(for: request)
+        // while Jamf is held unavailable, a read isn’t sent; one probe goes when the hold ends
+        let availability = availabilityBox.withLock { $0 }
+        var isProbe = false
+        if let availability, request.isRead {
+            switch availability.admit(now: now()) {
+            case .proceed: break
+            case .probe: isProbe = true
+            case .held(let until):
+                await recorder.note(request.method, request.path,
+                                    note: "Held back: Jamf is temporarily unavailable; the next try is at \(until.formatted(date: .omitted, time: .standard)).",
+                                    category: "Held", isWarning: true)
+                throw JamfUnavailable(until: until)
+            }
+        }
+        // however the probe ends (an answer, a dropped connection, a cancellation, a token error, repeated 429s),
+        // it stops being the probe, so the next read isn’t held for an answer that never comes
+        defer { if isProbe { availability?.probeEnded() } }
         let repeatable = request.isRepeatable
         var attempt = 0
         var renewedToken = false
@@ -536,7 +581,7 @@ public actor HTTPClient {
                                                        redirects: redirects, withholdsContents: request.withholdsContents,
                                                        knownSecrets: knownSecrets)
             } catch let error as URLError {
-                let isDrop = rules.everyNetworkErrorIsADrop || RetryRules.networkDrops.contains(error.code)
+                let isDrop = rules.isDrop(error.code)
                 if isDrop && repeatable && attempt < rules.maxAttempts {
                     mayHaveBeenDone = true
                     try await wait(rules.backoff(afterAttempt: attempt, random: random()),
@@ -555,6 +600,23 @@ public actor HTTPClient {
                 status: http.statusCode,
                 headers: isError ? headers.reduce(into: [:]) { $0[$1.key] = Redaction.headerValue(name: $1.key, value: $1.value) } : headers,
                 data: isError ? Self.removing(knownSecrets, from: data) : data)
+            if let availability, !request.serverErrorIsAnAnswer {
+                // Declaration Reporting’s 503 is its throttle: thrown at once as busy, the connection isn’t marked
+                if JamfAvailability.isThrottle(path: request.path, status: http.statusCode) {
+                    throw HTTPError.status(Self.withoutWebPage(response), method: request.method, path: request.path, duringSignIn: false)
+                }
+                // a 503, or a maintenance page on any server error: marked, not tried again, and its
+                // web page never becomes error text (the activity log keeps the answer)
+                if JamfAvailability.isUnavailableAnswer(status: http.statusCode, contentType: response.header("Content-Type"), body: data) {
+                    availability.noteUnavailable(now: now())
+                    await recorder.note(request.method, request.path,
+                                        note: "HTTP \(http.statusCode): Jamf is temporarily unavailable. Not tried again; new reads wait.",
+                                        category: "Retry", isWarning: true)
+                    let stripped = HTTPResponse(status: http.statusCode, headers: response.headers, data: Data())
+                    throw HTTPError.status(stripped, method: request.method, path: request.path, duringSignIn: false)
+                }
+                if http.statusCode != 429 { availability.noteAnswered() }
+            }
             switch http.statusCode {
             case 200..<300:
                 return response
@@ -580,9 +642,18 @@ public actor HTTPClient {
                     : http.statusCode == 429 ? .tooManyRequests : .serverError(http.statusCode)
                 try await wait(delay, reason: "HTTP \(http.statusCode)", kind: kind, request: request, nextAttempt: attempt + 1)
             default:
-                throw HTTPError.status(response, method: request.method, path: request.path, duringSignIn: false)
+                throw HTTPError.status(Self.withoutWebPage(response), method: request.method, path: request.path, duringSignIn: false)
             }
         }
+    }
+
+    /// A server error’s answer without its body when that is a web page (a
+    /// maintenance or proxy page), so no HTML or CSS becomes error text. The
+    /// activity log keeps the answer as it came.
+    static func withoutWebPage(_ response: HTTPResponse) -> HTTPResponse {
+        guard (500..<600).contains(response.status),
+              JamfAvailability.isWebPage(contentType: response.header("Content-Type"), body: response.data) else { return response }
+        return HTTPResponse(status: response.status, headers: response.headers, data: Data())
     }
 
     // MARK: - Private

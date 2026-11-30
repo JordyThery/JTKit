@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The situations a demo can show besides the normal one, chosen with the
 /// launch argument `-JTKitDemoScenario <name>` (for tests).
@@ -18,15 +19,19 @@ public nonisolated enum DemoScenario: String, Sendable, CaseIterable {
 
 /// Another server’s answers, with its first request after sign-in refused
 /// with 429 and `Retry-After` (`DemoScenario.rateLimited`).
-public nonisolated final class DemoRateLimitedServer: DemoServer, @unchecked Sendable {
+public nonisolated final class DemoRateLimitedServer: DemoServer, Sendable {
     private let server: any DemoServer
     private let retryAfter: Int
-    private let lock = NSLock()
-    private var limitedOnce = false
-    private var limitedCountValue = 0
+    // state behind one lock
+    private struct State {
+        var limitedOnce = false
+        var limitedCountValue = 0
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     /// How many requests were answered with 429.
-    public var limitedCount: Int { lock.withLock { limitedCountValue } }
+    public var limitedCount: Int { state.withLock { $0.limitedCountValue } }
 
     public init(_ server: any DemoServer, retryAfter: Int = 1) {
         self.server = server
@@ -35,10 +40,10 @@ public nonisolated final class DemoRateLimitedServer: DemoServer, @unchecked Sen
 
     public func respond(to request: DemoRequest) -> DemoResponse {
         let isSignIn = Self.isSignIn(request)
-        let limits = lock.withLock {
-            guard !isSignIn, !limitedOnce else { return false }
-            limitedOnce = true
-            limitedCountValue += 1
+        let limits = state.withLock { state in
+            guard !isSignIn, !state.limitedOnce else { return false }
+            state.limitedOnce = true
+            state.limitedCountValue += 1
             return true
         }
         guard limits else { return server.respond(to: request) }
@@ -75,26 +80,30 @@ public nonisolated final class DemoRateLimitedServer: DemoServer, @unchecked Sen
 /// under a path (`route(_:to:)`), e.g. Classic API profiles behind the gateway.
 /// Given a Jamf Pro object store (`jamfPro`), the gateway’s `/pro/…` and
 /// `/proclassic/…` are answered from it; an app’s own route comes first.
-public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Sendable {
+public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
     private struct Stored {
         var blueprint: LosslessJSON.Object
         var pollsSinceDeploy: Int?
     }
 
-    private let lock = NSLock()
-    private var blueprints: [String: Stored] = [:]
-    /// The order Blueprints came in, for equal creation dates.
-    private var order: [String] = []
-    private var lastStarted = Date.distantPast
-    private var createCountValue = 0
-    private var deployCountValue = 0
-    private var patchCountValue = 0
-    private var tokenCount = 0
-    private var tokens: Set<String> = []
-    private var requestCountValue = 0
-    private var groups: [JamfPlatform.DeviceGroup]
-    /// An app’s own services under a path of this server (`route(_:to:)`).
-    private var routes: [(path: [String], server: any DemoServer)] = []
+    // state behind one lock
+    private struct State {
+        var blueprints: [String: Stored] = [:]
+        /// The order Blueprints came in, for equal creation dates.
+        var order: [String] = []
+        var lastStarted = Date.distantPast
+        var createCountValue = 0
+        var deployCountValue = 0
+        var patchCountValue = 0
+        var tokenCount = 0
+        var tokens: Set<String> = []
+        var requestCountValue = 0
+        var groups: [JamfPlatform.DeviceGroup]
+        /// An app’s own services under a path of this server (`route(_:to:)`).
+        var routes: [(path: [String], server: any DemoServer)] = []
+    }
+
+    private let state: OSAllocatedUnfairLock<State>
     private let scenario: DemoScenario?
     /// The Jamf Pro behind the gateway: `/pro/…` is its Jamf Pro API,
     /// `/proclassic/…` its Classic API.
@@ -102,11 +111,11 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
     private let pollsToSucceed: Int
     private let failDeployments: Bool
 
-    public var createCount: Int { lock.withLock { createCountValue } }
-    public var deployCount: Int { lock.withLock { deployCountValue } }
-    public var patchCount: Int { lock.withLock { patchCountValue } }
+    public var createCount: Int { state.withLock { $0.createCountValue } }
+    public var deployCount: Int { state.withLock { $0.deployCountValue } }
+    public var patchCount: Int { state.withLock { $0.patchCountValue } }
     /// Every request answered, sign-ins included.
-    public var requestCount: Int { lock.withLock { requestCountValue } }
+    public var requestCount: Int { state.withLock { $0.requestCountValue } }
 
     /// - Parameters:
     ///   - groups: the device groups; Contoso’s by default.
@@ -125,25 +134,26 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
     ) {
         self.scenario = scenario
         self.jamfPro = jamfPro
-        self.groups = scenario == .jamfSchool ? [] : (groups ?? DemoSamples.platformGroups)
+        var state = State(groups: scenario == .jamfSchool ? [] : (groups ?? DemoSamples.platformGroups))
         self.pollsToSucceed = pollsToSucceed
         self.failDeployments = failDeployments
         for blueprint in blueprints ?? DemoSamples.platformBlueprints(jamfSchool: scenario == .jamfSchool) {
             guard let id = blueprint["id"]?.stringValue else { continue }
-            self.blueprints[id] = Stored(blueprint: blueprint)
-            order.append(id)
+            state.blueprints[id] = Stored(blueprint: blueprint)
+            state.order.append(id)
         }
+        self.state = OSAllocatedUnfairLock(initialState: state)
     }
 
     /// Adds an empty, undeployed Blueprint, e.g. a same-named one for a duplicate check.
     @discardableResult
     public func seed(name: String) -> String {
         let id = UUID().uuidString.lowercased()
-        lock.withLock {
-            blueprints[id] = Stored(blueprint: Self.blueprint(
+        state.withLock { state in
+            state.blueprints[id] = Stored(blueprint: Self.blueprint(
                 id: id, name: name, description: nil, deviceGroups: [], created: Self.now(), updated: nil,
                 state: "NOT_DEPLOYED", steps: []))
-            order.append(id)
+            state.order.append(id)
         }
         return id
     }
@@ -155,32 +165,32 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
     /// patched. One whose ID is already there replaces it in place; one
     /// without an ID is skipped.
     public func add(_ blueprints: [LosslessJSON.Object]) {
-        lock.withLock {
+        state.withLock { state in
             for var blueprint in blueprints {
                 guard let id = blueprint["id"]?.stringValue else { continue }
                 if let steps = blueprint["steps"]?.arrayValue {
                     blueprint["steps"] = .array(Self.storedSteps(steps))
                 }
-                if self.blueprints[id] == nil { order.append(id) }
-                self.blueprints[id] = Stored(blueprint: blueprint)
+                if state.blueprints[id] == nil { state.order.append(id) }
+                state.blueprints[id] = Stored(blueprint: blueprint)
             }
         }
     }
 
     /// A Blueprint as the server holds it now, or nil.
     public func blueprint(id: String) -> LosslessJSON.Object? {
-        lock.withLock { blueprints[id]?.blueprint }
+        state.withLock { $0.blueprints[id]?.blueprint }
     }
 
     /// Adds device groups, e.g. an app’s own sample groups, after the ones
     /// already there. One whose ID is already there replaces it in place.
     public func add(groups newGroups: [JamfPlatform.DeviceGroup]) {
-        lock.withLock {
+        state.withLock { state in
             for group in newGroups {
-                if let index = groups.firstIndex(where: { $0.id == group.id }) {
-                    groups[index] = group
+                if let index = state.groups.firstIndex(where: { $0.id == group.id }) {
+                    state.groups[index] = group
                 } else {
-                    groups.append(group)
+                    state.groups.append(group)
                 }
             }
         }
@@ -194,10 +204,10 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
     public func route(_ path: String, to server: any DemoServer) {
         let segments = path.split(separator: "/").map(String.init)
         guard !segments.isEmpty else { return }
-        lock.withLock {
-            routes.removeAll { $0.path == segments }
-            routes.append((segments, server))
-            routes.sort { $0.path.count > $1.path.count }
+        state.withLock { state in
+            state.routes.removeAll { $0.path == segments }
+            state.routes.append((segments, server))
+            state.routes.sort { $0.path.count > $1.path.count }
         }
     }
 
@@ -207,31 +217,31 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
         let parts = request.pathSegments
         let method = request.method
         let isSignIn = method == "POST" && parts == ["auth", "token"]
-        let signedIn = DemoJSON.bearer(request).map { token in lock.withLock { tokens.contains(token) } } ?? false
+        let signedIn = DemoJSON.bearer(request).map { token in state.withLock { $0.tokens.contains(token) } } ?? false
         guard isSignIn || signedIn else {
-            lock.withLock { requestCountValue += 1 }
+            state.withLock { $0.requestCountValue += 1 }
             return Self.error(401, "INVALID_TOKEN", "Unauthorized")
         }
-        let routed: (any DemoServer)? = lock.withLock {
-            routes.first { parts.starts(with: $0.path) }?.server
+        let routed: (any DemoServer)? = state.withLock { state in
+            state.routes.first { parts.starts(with: $0.path) }?.server
         }
         if let routed {
-            lock.withLock { requestCountValue += 1 }
+            state.withLock { $0.requestCountValue += 1 }
             // Outside the lock: the app’s server may take its time or ask this one.
             return routed.respond(to: request)
         }
         if let jamfPro, let first = parts.first, first == "pro" || first == "proclassic", parts.count > 1 {
-            lock.withLock { requestCountValue += 1 }
+            state.withLock { $0.requestCountValue += 1 }
             // as the gateway does: the Jamf Pro API under /pro, the Classic API under /proclassic
             return jamfPro.respond(to: request, parts: [first == "pro" ? "api" : "JSSResource"] + parts.dropFirst())
         }
-        return lock.withLock {
-            requestCountValue += 1
+        return state.withLock { state in
+            state.requestCountValue += 1
             if isSignIn {
-                tokenCount += 1
-                tokens.insert("demo-token-\(tokenCount)")
+                state.tokenCount += 1
+                state.tokens.insert("demo-token-\(state.tokenCount)")
                 return .json(200, .object(LosslessJSON.Object([
-                    "access_token": .string("demo-token-\(tokenCount)"),
+                    "access_token": .string("demo-token-\(state.tokenCount)"),
                     "token_type": .string("Bearer"),
                     "expires_in": .number(.init(1799)),
                 ])))
@@ -240,7 +250,7 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
                 if scenario == .jamfSchool {
                     return Self.error(404, "TENANT_NOT_FOUND", "Tenant not found")
                 }
-                return groupPage(query: request.query)
+                return groupPage(state, query: request.query)
             }
             if method == "GET", parts == ["organization", "v1", "environments"] {
                 return .json(200, .object(LosslessJSON.Object(["results": .array([.object(LosslessJSON.Object([
@@ -253,25 +263,25 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
             }
             switch (method, parts.count) {
             case ("GET", 3):
-                return list(query: request.query)
+                return list(state, query: request.query)
             case ("POST", 3):
-                return create(request.body)
+                return create(&state, request.body)
             case ("GET", 4):
-                return detail(id: parts[3])
+                return detail(&state, id: parts[3])
             case ("PATCH", 4):
-                return patch(id: parts[3], body: request.body)
+                return patch(&state, id: parts[3], body: request.body)
             case ("POST", 5) where parts[4] == "deploy":
-                return deploy(id: parts[3])
+                return deploy(&state, id: parts[3])
             case ("GET", 5) where parts[4] == "report":
-                return report(id: parts[3])
+                return report(state, id: parts[3])
             default:
                 return Self.error(404, "NOT_FOUND", "No such resource in demo mode.")
             }
         }
     }
 
-    private func groupPage(query: [String: String]) -> DemoResponse {
-        let items: [LosslessJSON] = groups.map { group in
+    private func groupPage(_ state: State, query: [String: String]) -> DemoResponse {
+        let items: [LosslessJSON] = state.groups.map { group in
             var object = LosslessJSON.Object([
                 "id": .string(group.id),
                 "name": .string(group.name),
@@ -285,16 +295,16 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
         return Self.page(items, query: query)
     }
 
-    private func list(query: [String: String]) -> DemoResponse {
+    private func list(_ state: State, query: [String: String]) -> DemoResponse {
         let search = query["search"] ?? ""
         // By creation date (ISO 8601 sorts as text), then by the order they came in.
-        var ids = order.enumerated().sorted { first, second in
-            let a = blueprints[first.element]?.blueprint["created"]?.stringValue ?? ""
-            let b = blueprints[second.element]?.blueprint["created"]?.stringValue ?? ""
+        var ids = state.order.enumerated().sorted { first, second in
+            let a = state.blueprints[first.element]?.blueprint["created"]?.stringValue ?? ""
+            let b = state.blueprints[second.element]?.blueprint["created"]?.stringValue ?? ""
             return a == b ? first.offset < second.offset : a < b
         }.map(\.element)
         if (query["sort"] ?? "created:desc").hasSuffix(":desc") { ids.reverse() }
-        let overviews: [LosslessJSON] = ids.compactMap { blueprints[$0]?.blueprint }
+        let overviews: [LosslessJSON] = ids.compactMap { state.blueprints[$0]?.blueprint }
             .filter { search.isEmpty || ($0["name"]?.stringValue?.localizedCaseInsensitiveContains(search) ?? false) }
             .map { blueprint in
                 var overview = blueprint
@@ -304,7 +314,7 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
         return Self.page(overviews, query: query)
     }
 
-    private func create(_ data: Data) -> DemoResponse {
+    private func create(_ state: inout State, _ data: Data) -> DemoResponse {
         guard let request = try? LosslessJSON(data: data) else {
             return Self.error(400, "INVALID_FIELD", "The body is not valid JSON.")
         }
@@ -314,21 +324,21 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
         }
         let steps = request["steps"]?.arrayValue ?? []
         if let refusal = Self.checkWiFi(steps) { return refusal }
-        createCountValue += 1
+        state.createCountValue += 1
         let id = UUID().uuidString.lowercased()
         let now = Self.now()
-        blueprints[id] = Stored(blueprint: Self.blueprint(
+        state.blueprints[id] = Stored(blueprint: Self.blueprint(
             id: id, name: request["name"]?.stringValue ?? "", description: request["description"]?.stringValue,
             deviceGroups: groups, created: now, updated: now, state: "NOT_DEPLOYED", steps: Self.storedSteps(steps)))
-        order.append(id)
+        state.order.append(id)
         return .json(201, .object(LosslessJSON.Object([
             "id": .string(id),
             "href": .string("/blueprints/v1/blueprints/\(id)"),
         ])))
     }
 
-    private func detail(id: String) -> DemoResponse {
-        guard var stored = blueprints[id] else { return Self.notFound() }
+    private func detail(_ state: inout State, id: String) -> DemoResponse {
+        guard var stored = state.blueprints[id] else { return Self.notFound() }
         if let polls = stored.pollsSinceDeploy {
             let next = polls + 1
             let started = stored.blueprint["deploymentState"]?["lastDeployment"]?["started"]?.stringValue ?? Self.now()
@@ -344,13 +354,13 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
                 let state = stored.blueprint["deploymentState"]?["state"]?.stringValue ?? "NOT_DEPLOYED"
                 Self.setDeployment(&stored.blueprint, state: state, started: started, job: next == 1 ? "PENDING" : "DEPLOYING")
             }
-            blueprints[id] = stored
+            state.blueprints[id] = stored
         }
         return .json(200, .object(stored.blueprint))
     }
 
-    private func patch(id: String, body: Data) -> DemoResponse {
-        guard var stored = blueprints[id] else { return Self.notFound() }
+    private func patch(_ state: inout State, id: String, body: Data) -> DemoResponse {
+        guard var stored = state.blueprints[id] else { return Self.notFound() }
         guard let request = (try? LosslessJSON(data: body))?.objectValue else {
             return Self.error(400, "INVALID_FIELD", "The body is not valid JSON.")
         }
@@ -375,7 +385,7 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
         for key in ["name", "description", "scope"] {
             if let value = request[key] { stored.blueprint[key] = value }
         }
-        patchCountValue += 1
+        state.patchCountValue += 1
         stored.blueprint["updated"] = .string(Self.now())
         // Any change to a deployed Blueprint leaves the devices behind until it’s deployed again.
         if stored.blueprint["deploymentState"]?["state"]?.stringValue == "DEPLOYED",
@@ -384,31 +394,31 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, @unchecked Se
             deployment["state"] = .string("OUT_OF_DATE")
             stored.blueprint["deploymentState"] = .object(deployment)
         }
-        blueprints[id] = stored
+        state.blueprints[id] = stored
         return DemoResponse(status: 204)
     }
 
-    private func deploy(id: String) -> DemoResponse {
-        guard var stored = blueprints[id] else { return Self.notFound() }
+    private func deploy(_ state: inout State, id: String) -> DemoResponse {
+        guard var stored = state.blueprints[id] else { return Self.notFound() }
         guard !(stored.blueprint["steps"]?.arrayValue ?? []).isEmpty else {
             return Self.error(409, "NOT_VALID_FOR_DEPLOYMENT", "Blueprint has no steps")
         }
-        deployCountValue += 1
+        state.deployCountValue += 1
         stored.pollsSinceDeploy = 0
         // Each deployment gets its own start time, so a watch can tell it from the previous one.
-        let started = max(Date(), lastStarted.addingTimeInterval(0.001))
-        lastStarted = started
-        let state = stored.blueprint["deploymentState"]?["state"]?.stringValue ?? "NOT_DEPLOYED"
-        Self.setDeployment(&stored.blueprint, state: state,
+        let started = max(Date(), state.lastStarted.addingTimeInterval(0.001))
+        state.lastStarted = started
+        let current = stored.blueprint["deploymentState"]?["state"]?.stringValue ?? "NOT_DEPLOYED"
+        Self.setDeployment(&stored.blueprint, state: current,
                            started: started.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)),
                            job: "PENDING")
-        blueprints[id] = stored
+        state.blueprints[id] = stored
         return DemoResponse(status: 202)
     }
 
-    private func report(id: String) -> DemoResponse {
-        guard let stored = blueprints[id] else { return Self.notFound() }
-        let sizes = Dictionary(groups.map { ($0.id, $0.memberCount ?? 0) }, uniquingKeysWith: { first, _ in first })
+    private func report(_ state: State, id: String) -> DemoResponse {
+        guard let stored = state.blueprints[id] else { return Self.notFound() }
+        let sizes = Dictionary(state.groups.map { ($0.id, $0.memberCount ?? 0) }, uniquingKeysWith: { first, _ in first })
         let scope = stored.blueprint["scope"]?["deviceGroups"]?.arrayValue?.compactMap(\.stringValue) ?? []
         let devices = scope.reduce(0) { $0 + (sizes[$1] ?? 3) }
         let deployment = stored.blueprint["deploymentState"]

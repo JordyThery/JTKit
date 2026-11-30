@@ -235,7 +235,9 @@ public nonisolated final class DemoJamfProServer: DemoServer, @unchecked Sendabl
             default: return Self.notFound()
             }
         case ("GET", ["v2", "local-admin-password", "settings"]):
-            return DemoJSON.response(200, ["passwordRotationTime": 3600, "autoDeployEnabled": true])
+            // every field a tenant answers, the automatic rotation too
+            return DemoJSON.response(200, ["passwordRotationTime": 3600, "autoDeployEnabled": true,
+                                           "autoRotateEnabled": true, "autoRotateExpirationTime": 7_776_000])
         case ("GET", let p) where p.count == 4 && p[0] == "v2" && p[1] == "local-admin-password" && p[3] == "accounts":
             guard records.values.contains(where: { $0.device.managementID == p[2] && $0.device.isComputer }) else {
                 return Self.notFound()

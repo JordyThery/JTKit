@@ -1,5 +1,6 @@
 import Foundation
 import ObjectiveC
+import os
 
 /// One request as a demo server sees it.
 public nonisolated struct DemoRequest: Sendable {
@@ -91,28 +92,27 @@ public nonisolated final class DemoNetwork: Sendable {
 /// It is only registered on demo sessions, so it claims all their requests.
 nonisolated final class DemoURLProtocol: URLProtocol, @unchecked Sendable {
     static let networkHeader = "X-JTKit-Demo-Network"
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var networks: [String: [String: any DemoServer]] = [:]
+    private static let networks = OSAllocatedUnfairLock<[String: [String: any DemoServer]]>(initialState: [:])
     nonisolated(unsafe) static var registrationKey: UInt8 = 0
 
     /// Kept by a demo session; unregisters its network’s servers when the
     /// session is let go.
-    final class Registration: @unchecked Sendable {
+    final class Registration: Sendable {
         let id: String
         init(id: String) { self.id = id }
         deinit { DemoURLProtocol.unregister(id: id) }
     }
 
     static func register(_ servers: [String: any DemoServer], id: String) {
-        lock.withLock { networks[id] = servers }
+        networks.withLock { $0[id] = servers }
     }
 
     static func unregister(id: String) {
-        lock.withLock { networks[id] = nil }
+        networks.withLock { $0[id] = nil }
     }
 
     static func isRegistered(id: String) -> Bool {
-        lock.withLock { networks[id] != nil }
+        networks.withLock { $0[id] != nil }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -122,7 +122,7 @@ nonisolated final class DemoURLProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         guard let url = request.url, let host = url.host(),
               let id = request.value(forHTTPHeaderField: Self.networkHeader),
-              let server = Self.lock.withLock({ Self.networks[id]?[host.lowercased()] }) else {
+              let server = Self.networks.withLock({ $0[id]?[host.lowercased()] }) else {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
             return
         }

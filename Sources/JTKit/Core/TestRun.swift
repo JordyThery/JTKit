@@ -120,30 +120,29 @@ public nonisolated enum TestRun {
         }
 
         static let routeHeader = "X-JTKit-Under-Test"
-        private static let lock = NSLock()
-        nonisolated(unsafe) private static var routes: [String: Route] = [:]
+        private static let routes = OSAllocatedUnfairLock<[String: Route]>(initialState: [:])
 
         nonisolated(unsafe) static var registrationKey: UInt8 = 0
 
         /// Kept by a refusing session; unregisters its route when the
         /// session is let go.
-        final class Registration: @unchecked Sendable {
+        final class Registration: Sendable {
             let id: String
             init(id: String) { self.id = id }
             deinit { RefusingURLProtocol.unregister(id: id) }
         }
 
         static func register(_ route: Route, id: String) {
-            lock.withLock { routes[id] = route }
+            routes.withLock { $0[id] = route }
         }
 
         static func unregister(id: String) {
-            lock.withLock { routes[id] = nil }
+            routes.withLock { $0[id] = nil }
         }
 
         /// Tests only.
         static func isRegistered(id: String) -> Bool {
-            lock.withLock { routes[id] != nil }
+            routes.withLock { $0[id] != nil }
         }
 
         override class func canInit(with request: URLRequest) -> Bool { true }
@@ -151,7 +150,7 @@ public nonisolated enum TestRun {
 
         override func startLoading() {
             let id = request.value(forHTTPHeaderField: Self.routeHeader) ?? ""
-            guard let route = Self.lock.withLock({ Self.routes[id] }) else {
+            guard let route = Self.routes.withLock({ $0[id] }) else {
                 client?.urlProtocol(self, didFailWithError: Self.failure("Refused under tests."))
                 return
             }

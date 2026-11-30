@@ -11,6 +11,10 @@ extension JamfPlatform {
         public var permission: String
         /// The Jamf Pro privilege for the same, when the path is a Jamf Pro one.
         public var jamfProPrivilege: String?
+        /// The error codes of a 404 that only a reader with the permission
+        /// gets, so the check counts as allowed; e.g. Security Cloud answers
+        /// `SEARCH_DOMAIN_NOT_SET` when no search domain is set.
+        public var allowedNotFoundCodes: Set<String> = []
 
         public var id: String { path }
 
@@ -180,6 +184,9 @@ extension JamfPlatform.Client {
             if let status = error.status {
                 if case .signIn = error.kind {
                     outcome = .failed(status: status)
+                } else if status == 404, (error.body?.errors ?? []).contains(where: { check.allowedNotFoundCodes.contains($0.code ?? "") }) {
+                    // a 404 only a reader with the permission gets
+                    outcome = .allowed
                 } else {
                     outcome = Self.result(status: status)
                 }

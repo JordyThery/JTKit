@@ -111,6 +111,19 @@ extension JamfPro {
             public var name: String?
             public var version: String?
             public var build: String?
+            /// Jamf Pro’s “FileVault 2 Status” as the Disk Encryption section
+            /// shows it: `NOT_APPLICABLE`, `NOT_ENCRYPTED`, `BOOT_ENCRYPTED`,
+            /// `SOME_ENCRYPTED` or `ALL_ENCRYPTED`. Read from the
+            /// OPERATING_SYSTEM section; `DiskEncryption.fileVault2Enabled`
+            /// can read off on a Mac with FileVault on.
+            public var fileVault2Status: String?
+
+            public init(name: String? = nil, version: String? = nil, build: String? = nil, fileVault2Status: String? = nil) {
+                self.name = name
+                self.version = version
+                self.build = build
+                self.fileVault2Status = fileVault2Status
+            }
         }
 
         public struct DiskEncryption: Hashable, Sendable {
@@ -183,7 +196,8 @@ extension JamfPro {
                                     modelIdentifier: h.text("modelIdentifier"))
             }
             if let o = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "operatingSystem") {
-                operatingSystem = OperatingSystem(name: o.text("name"), version: o.text("version"), build: o.text("build"))
+                operatingSystem = OperatingSystem(name: o.text("name"), version: o.text("version"), build: o.text("build"),
+                                                  fileVault2Status: o.text("fileVault2Status"))
             }
             if let d = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "diskEncryption") {
                 let boot = try? d.nestedContainer(keyedBy: AnyKey.self, forKey: "bootPartitionEncryptionDetails")

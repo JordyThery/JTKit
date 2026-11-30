@@ -34,6 +34,10 @@ extension JamfPlatform {
 
         /// How many times it signed in; for tests and diagnostics.
         public private(set) var signInCount = 0
+        /// The `scope` claim of the last OAuth token answer, when there was
+        /// one: the Platform API lists the integration’s Jamf Account
+        /// permissions there. Nil before the first sign-in and for a user token.
+        public private(set) var scope: String?
 
         /// - Parameters:
         ///   - tokenURL: the full address of the token endpoint. Only an
@@ -164,6 +168,7 @@ extension JamfPlatform {
                                        method: "POST", path: tokenURL.path(), duringSignIn: true)
             }
             let (value, lifetime) = try Self.parse(data, now: issuedAt)
+            scope = Self.scope(in: data)
             // a short-lived token is renewed halfway, not never trusted
             return (value, issuedAt.addingTimeInterval(lifetime), min(refreshMargin, lifetime / 2))
         }
@@ -182,6 +187,14 @@ extension JamfPlatform {
             } catch {
                 throw HTTPError.decoding("Sign-in answer: \(error.localizedDescription)")
             }
+        }
+
+        /// The OAuth answer’s `scope`: a string, or a list of strings joined by spaces.
+        public static func scope(in data: Data) -> String? {
+            guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+            if let text = object["scope"] as? String { return text }
+            if let list = object["scope"] as? [String] { return list.joined(separator: " ") }
+            return nil
         }
 
         private static func parseDate(_ text: String) -> Date? {

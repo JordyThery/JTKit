@@ -410,32 +410,53 @@ public typealias RecordedJSONFilter = @Sendable (Any) -> Any
 /// recovery keys, LAPS passwords. And Apple’s sign-in for Apple Business and
 /// Apple School Manager (the signed request, the token).
 public nonisolated enum SensitiveRequests {
-    nonisolated(unsafe) private static let patterns: [Regex<Substring>] = [
-        /(?i)\/(?:api|pro)\/v\d+\/mobile-devices\/[^\/]+\/detail\/?$/,
+    // NSRegularExpression: Sendable and safe to share between threads, so
+    // the list needs neither a lock nor `nonisolated(unsafe)`.
+    private static let patterns: [NSRegularExpression] = [
+        #"(?i)/(?:api|pro)/v\d+/mobile-devices/[^/]+/detail/?$"#,
         // (older Jamf Pro’s v1 erase is under `computer-inventory`, singular)
-        /(?i)\/(?:api|pro)\/v\d+\/computers?-inventory\/[^\/]+\/(?:erase|filevault|view-device-lock-pin|view-recovery-lock-password)\/?$/,
+        #"(?i)/(?:api|pro)/v\d+/computers?-inventory/[^/]+/(?:erase|filevault|view-device-lock-pin|view-recovery-lock-password)/?$"#,
         // every computer’s FileVault key at once
-        /(?i)\/(?:api|pro)\/v\d+\/computers-inventory\/filevault\/?$/,
-        // a LAPS password, and its history (earlier passwords and who viewed them)
-        /(?i)\/(?:api|pro)\/v\d+\/local-admin-password\/.+\/(?:password|history)\/?$/,
+        #"(?i)/(?:api|pro)/v\d+/computers-inventory/filevault/?$"#,
+        // a LAPS password, its history (earlier passwords and who viewed
+        // them) and its audit, which carries each password with its views
+        #"(?i)/(?:api|pro)/v\d+/local-admin-password/.+/(?:password|history|audit)/?$"#,
         // MDM commands: a lock or wipe PIN, an unlock token
-        /(?i)\/(?:api|pro)\/v\d+\/mdm\/commands\/?$/,
-        /(?i)\/(?:api|pro)\/v\d+\/mobile-devices\/[^\/]+\/erase\/?$/,
+        #"(?i)/(?:api|pro)/v\d+/mdm/commands/?$"#,
+        #"(?i)/(?:api|pro)/v\d+/mobile-devices/[^/]+/erase/?$"#,
+        // the GSX connection holds its token and keystore password, the SSO
+        // certificate its keystore, the SMTP server’s settings its credentials
+        #"(?i)/(?:api|pro)/v\d+/gsx-connection/?$"#,
+        #"(?i)/(?:api|pro)/v\d+/sso/cert/?$"#,
+        #"(?i)/(?:api|pro)/v\d+/smtp-server/?$"#,
+        // Security Cloud names UEM Connect credentials, activation profile
+        // codes and gateway contacts; Remote Assist names admins and their
+        // comments; Jamf Protect’s history names people and their notes
+        #"(?i)/securitycloud/"#,
+        #"(?i)/(?:api|pro)/v\d+/jamf-remote-assist/"#,
+        #"(?i)/(?:api|pro)/v\d+/jamf-protect/history/?$"#,
+        // the Platform API’s sign-in, which carries the client secret
+        #"(?i)^(?:https?://[^/]+)?/auth/token/?$"#,
         // Classic commands can carry a passcode
-        /(?i)\/(?:JSSResource|proclassic)\/(?:computercommands|mobiledevicecommands)\//,
+        #"(?i)/(?:JSSResource|proclassic)/(?:computercommands|mobiledevicecommands)/"#,
+        // a policy’s scripts carry parameters that can hold secrets; a
+        // configuration profile’s payloads can hold passwords and certificates
+        #"(?i)/(?:JSSResource|proclassic)/policies/"#,
+        #"(?i)/(?:JSSResource|proclassic)/(?:osx|mobiledevice)configurationprofiles/"#,
         // Microsoft Graph: an app upload’s commit carries the app’s
         // encryption key; FileVault and BitLocker recovery keys; LAPS passwords
-        /(?i)\/(?:v1\.0|beta)\/deviceAppManagement\/mobileApps\/[^\/]+\/(?:[^\/]+\/)?contentVersions\/[^\/]+\/files\/[^\/]+\/commit\/?$/,
-        /(?i)\/(?:v1\.0|beta)\/deviceManagement\/managedDevices\/[^\/]+\/getFileVaultKey\/?$/,
-        /(?i)\/(?:v1\.0|beta)\/informationProtection\/bitlocker\/recoveryKeys\/[^\/]+\/?$/,
-        /(?i)\/(?:v1\.0|beta)\/(?:directory\/)?deviceLocalCredentials\/[^\/]+\/?$/,
+        #"(?i)/(?:v1\.0|beta)/deviceAppManagement/mobileApps/[^/]+/(?:[^/]+/)?contentVersions/[^/]+/files/[^/]+/commit/?$"#,
+        #"(?i)/(?:v1\.0|beta)/deviceManagement/managedDevices/[^/]+/getFileVaultKey/?$"#,
+        #"(?i)/(?:v1\.0|beta)/informationProtection/bitlocker/recoveryKeys/[^/]+/?$"#,
+        #"(?i)/(?:v1\.0|beta)/(?:directory/)?deviceLocalCredentials/[^/]+/?$"#,
         // Apple Business and Apple School Manager’s sign-in: the request
         // carries the signed client assertion, the answer the token
-        /(?i)^\/auth\/oauth2\/v2\/token\/?$/,
-    ]
+        #"(?i)^/auth/oauth2/v2/token/?$"#,
+    ].map { try! NSRegularExpression(pattern: $0) }
 
     public static func isSensitive(path: String) -> Bool {
-        patterns.contains { path.firstMatch(of: $0) != nil }
+        let range = NSRange(path.startIndex..., in: path)
+        return patterns.contains { $0.firstMatch(in: path, range: range) != nil }
     }
 }
 

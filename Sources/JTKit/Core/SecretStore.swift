@@ -86,6 +86,9 @@ public nonisolated struct KeychainSecretStore: SecretStore {
         case systemDefault
         case afterFirstUnlock
         case whenUnlocked
+        /// When unlocked, on this device only: never in a backup or a
+        /// migration to another Mac. Only for new items an app chooses it for.
+        case whenUnlockedThisDeviceOnly
     }
 
     public let service: String
@@ -277,12 +280,13 @@ public nonisolated struct KeychainSecretStore: SecretStore {
     }
 }
 
-private extension KeychainSecretStore.Accessibility {
+extension KeychainSecretStore.Accessibility {
     nonisolated var attribute: CFString? {
         switch self {
         case .systemDefault: nil
         case .afterFirstUnlock: kSecAttrAccessibleAfterFirstUnlock
         case .whenUnlocked: kSecAttrAccessibleWhenUnlocked
+        case .whenUnlockedThisDeviceOnly: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         }
     }
 }
