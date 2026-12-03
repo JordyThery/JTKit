@@ -25,7 +25,8 @@ extension JamfPro {
         case operatingSystem = "OPERATING_SYSTEM"
         case userAndLocation = "USER_AND_LOCATION"
         case diskEncryption = "DISK_ENCRYPTION"
-        /// Mobile devices only.
+        /// Passcode, encryption and Lockdown Mode on a mobile device; the
+        /// bootstrap token and Lockdown Mode on a Mac.
         case security = "SECURITY"
         /// A Mac’s content cache (`JamfPro.ContentCaching`).
         case contentCaching = "CONTENT_CACHING"
@@ -86,6 +87,10 @@ extension JamfPro {
             /// How it enrolled, e.g. a PreStage (`enrollmentMethod`).
             public var enrollmentMethod: EnrollmentMethod?
             public var site: Site?
+            /// Waiting in Setup Assistant for its configuration (Jamf Pro
+            /// 11.32, `awaitingConfiguration`); nil when Jamf sends null or
+            /// nothing (1.15.0).
+            public var awaitingConfiguration: Bool?
         }
 
         public struct EnrollmentMethod: Decodable, Hashable, Sendable {
@@ -153,12 +158,15 @@ extension JamfPro {
             public var room: String?
         }
 
-        /// The bootstrap token, from the `SECURITY` section (asked for by
-        /// `members(of:)` only).
+        /// The bootstrap token and Lockdown Mode, from the `SECURITY` section
+        /// (not in `computerSections`: asked for by `members(of:)`, or by an app).
         public struct Security: Hashable, Sendable {
             /// `ESCROWED`, `NOT_ESCROWED` or `NOT_SUPPORTED`.
             public var bootstrapTokenEscrowedStatus: String?
             public var bootstrapTokenAllowed: Bool?
+            /// Jamf Pro 11.32’s `lockdownModeEnabled`; nil when Jamf sends
+            /// null or nothing (1.15.0).
+            public var lockdownModeEnabled: Bool?
         }
 
         public var id: String?
@@ -189,7 +197,7 @@ extension JamfPro {
                     managed: remote?.flag("managed"), supervised: g.flag("supervised"),
                     enrolledViaAutomatedDeviceEnrollment: g.flag("enrolledViaAutomatedDeviceEnrollment"),
                     enrollmentMethod: g.object(EnrollmentMethod.self, "enrollmentMethod"),
-                    site: g.object(Site.self, "site"))
+                    site: g.object(Site.self, "site"), awaitingConfiguration: g.flag("awaitingConfiguration"))
             }
             if let h = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "hardware") {
                 hardware = Hardware(serialNumber: h.text("serialNumber"), model: h.text("model"),
@@ -209,7 +217,8 @@ extension JamfPro {
             }
             if let s = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "security") {
                 security = Security(bootstrapTokenEscrowedStatus: s.text("bootstrapTokenEscrowedStatus"),
-                                    bootstrapTokenAllowed: s.flag("bootstrapTokenAllowed"))
+                                    bootstrapTokenAllowed: s.flag("bootstrapTokenAllowed"),
+                                    lockdownModeEnabled: s.flag("lockdownModeEnabled"))
             }
             contentCaching = c.object(ContentCaching.self, "contentCaching")
             if let u = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "userAndLocation") {
@@ -242,6 +251,12 @@ extension JamfPro {
             /// The PreStage it enrolled with, if any.
             public var enrollmentPreStageID: String?
             public var enrollmentPreStageName: String?
+            /// Jamf Pro 11.32 (1.15.0), nil when Jamf sends null or nothing:
+            /// waiting in Setup Assistant for its configuration
+            /// (`awaitingConfiguration`), and Return to Service on (iOS and
+            /// iPadOS only, `returnToServiceEnabled`).
+            public var awaitingConfiguration: Bool?
+            public var returnToServiceEnabled: Bool?
         }
 
         public struct Hardware: Hashable, Sendable {
@@ -257,6 +272,9 @@ extension JamfPro {
             public var passcodeCompliantWithProfile: Bool?
             /// Jamf Pro’s hardware encryption level (a number).
             public var hardwareEncryption: Int?
+            /// Jamf Pro 11.32’s `lockdownModeEnabled`; nil when Jamf sends
+            /// null or nothing (1.15.0).
+            public var lockdownModeEnabled: Bool?
         }
 
         public struct UserAndLocation: Hashable, Sendable {
@@ -297,7 +315,9 @@ extension JamfPro {
                     mdmProfileExpirationDate: g.date("mdmProfileExpirationDate"),
                     siteID: JamfPro.reference(g.text("siteId")),
                     enrollmentPreStageID: prestage?.text("mobileDevicePrestageId"),
-                    enrollmentPreStageName: prestage?.text("profileName"))
+                    enrollmentPreStageName: prestage?.text("profileName"),
+                    awaitingConfiguration: g.flag("awaitingConfiguration"),
+                    returnToServiceEnabled: g.flag("returnToServiceEnabled"))
             }
             if let h = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "hardware") {
                 hardware = Hardware(serialNumber: h.text("serialNumber"), udid: h.text("udid"),
@@ -306,7 +326,8 @@ extension JamfPro {
             if let s = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "security") {
                 security = Security(passcodePresent: s.flag("passcodePresent"), passcodeCompliant: s.flag("passcodeCompliant"),
                                     passcodeCompliantWithProfile: s.flag("passcodeCompliantWithProfile"),
-                                    hardwareEncryption: s.number("hardwareEncryption"))
+                                    hardwareEncryption: s.number("hardwareEncryption"),
+                                    lockdownModeEnabled: s.flag("lockdownModeEnabled"))
             }
             if let u = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "userAndLocation") {
                 userAndLocation = UserAndLocation(

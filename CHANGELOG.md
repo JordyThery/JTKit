@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.15.0 (2026-12-03)
+A minor release. Code written for 1.14 compiles unchanged, except a `switch` over `MDMCommand` without a `default`,
+which needs the two new cases.
+
+### Added
+- `MDMCommand.restartComputer` and `.shutDownComputer`: Restart and Shut Down for Macs on Jamf Pro, sent as
+  `RESTART_DEVICE` and `SHUT_DOWN_DEVICE` through `v2/mdm/commands` with each Mac’s management ID, directly and over
+  the Platform API (`pro/v2/mdm/commands`, Jamf Account permission `device-actions:execute`). Privileges: “Send
+  Computer Restart Command” and “Send Computer Shut Down Command” (new in `JamfPro.Privilege`), plus “View MDM command
+  information in Jamf Pro API”. Like Restart and Shut Down Device: undoable, no PIN, no typed number, not shown as
+  destructive. A Mac without a management ID is skipped. Jamf School and Intune keep Restart Device for Macs.
+- Restart Computer can ask the user instead of restarting at once (Apple’s `NotifyUser`, macOS 11.4 and later; the
+  user can dismiss the request): `JamfPlatform.Client.send(_:to:approval:notifyingUser:)`, off by default.
+  `MDMCommand.canNotifyUser`, `consequence(on:notifyingUser:)` and `Confirmation(…, notifyingUser:)` with
+  `Confirmation.notifiesUser` give the confirmation its text and keep the choice. Every other command ignores it.
+- Jamf Pro 11.32’s inventory fields, nil when Jamf sends null or nothing: `Computer.General.awaitingConfiguration`,
+  `Computer.Security.lockdownModeEnabled` (from the SECURITY section, which `computerSections` doesn’t ask for),
+  `MobileDevice.General.awaitingConfiguration` and `.returnToServiceEnabled`, and
+  `MobileDevice.Security.lockdownModeEnabled`. Demo Mode’s Jamf Pro answers them.
+- `ABM.AuditEvent.category` and `.subjectType`, as Apple sends them (raw, so values Apple adds later come through).
+
+### Changed
+- **The User-Agent of every request JTKit sends** follows Jamf’s application header guidelines:
+  “<product>/<version> <comment>”, the app’s bundle name percent-encoded (spaces were removed before), its short
+  version, then `JTKit/<version>`, e.g. `Serial%20Number%20Reader/1.7.2 JTKit/1.15.0`. This is what Jamf, Apple,
+  Microsoft and SOFA now see in their logs, for every API request and every sign-in. A bundle without a name uses the
+  process name, one without a version `0`.
+- `AppleReleases.Client`’s `userAgent` is optional and defaults to JTKit’s User-Agent. A value given is still sent as
+  it is.
+
 ## 1.14.0 (2026-11-30)
 A minor release: new API, all of it opt-in. Code written for 1.13 compiles unchanged, and without the new options
 every client retries exactly as in 1.13.2.

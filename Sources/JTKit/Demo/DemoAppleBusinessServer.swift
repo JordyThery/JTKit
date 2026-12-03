@@ -243,6 +243,7 @@ public nonisolated final class DemoAppleBusinessServer: DemoServer, @unchecked S
             "type": "auditEvents", "id": "\(device.serial)-1",
             "attributes": ["eventDateTime": DemoWorld.iso(daysAgo: 400 - Double(device.number), from: now),
                            "type": "DEVICE_ADDED_TO_ORG", "actorName": "Contoso Reseller", "outcome": "SUCCESS",
+                           "category": "DEVICE_INVENTORY", "subjectType": "DEVICE",
                            "eventDataPropertyKey": "deviceAddedToOrg",
                            "deviceAddedToOrg": ["purchaseSourceType": "RESELLER"]] as [String: Any],
         ]]
@@ -251,6 +252,7 @@ public nonisolated final class DemoAppleBusinessServer: DemoServer, @unchecked S
                 "type": "auditEvents", "id": "\(device.serial)-2",
                 "attributes": ["eventDateTime": DemoWorld.iso(daysAgo: 398 - Double(device.number), from: now),
                                "type": "DEVICE_ASSIGNED_TO_SERVER", "actorName": "Morgan Sample", "outcome": "SUCCESS",
+                               "category": "DEVICE_MANAGEMENT", "subjectType": "DEVICE",
                                "eventDataPropertyKey": "deviceAssignedToServer",
                                "deviceAssignedToServer": ["targetServerName": server.name]] as [String: Any],
             ])

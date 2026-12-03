@@ -84,7 +84,8 @@ struct MDMCommandRuleTests {
     @Test("Which kind of device each command reaches")
     func kinds() {
         #expect(MDMCommand.allCases.filter { $0.applies(to: .computer, on: .jamfPro) }
-                == [.lockComputer, .wipeComputer, .blankPush, .renewProfile, .redeployFramework, .unmanage])
+                == [.lockComputer, .wipeComputer, .restartComputer, .shutDownComputer, .blankPush, .renewProfile,
+                    .redeployFramework, .unmanage])
         #expect(MDMCommand.allCases.filter { $0.applies(to: .mobileDevice, on: .jamfPro) }
                 == [.blankPush, .renewProfile, .updateInventory, .lockMobile, .clearPasscode, .restartMobile,
                     .shutDownMobile, .wipeMobile, .unmanage])

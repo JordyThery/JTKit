@@ -89,6 +89,8 @@ extension JamfPro {
         public static let sendComputerRemoteLockCommand: Privilege = "Send Computer Remote Lock Command"
         public static let sendComputerRemoteWipeCommand: Privilege = "Send Computer Remote Wipe Command"
         public static let sendComputerUnmanageCommand: Privilege = "Send Computer Unmanage Command"
+        public static let sendComputerRestartCommand: Privilege = "Send Computer Restart Command"
+        public static let sendComputerShutDownCommand: Privilege = "Send Computer Shut Down Command"
         public static let sendDeclarativeManagementCommand: Privilege = "Send Declarative Management Command"
         public static let sendMobileDeviceRemoteLockCommand: Privilege = "Send Mobile Device Remote Lock Command"
         public static let sendMobileDeviceRemoteWipeCommand: Privilege = "Send Mobile Device Remote Wipe Command"

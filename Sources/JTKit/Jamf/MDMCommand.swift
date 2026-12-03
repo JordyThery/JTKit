@@ -12,6 +12,11 @@ import Foundation
 public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     case lockComputer
     case wipeComputer
+    /// A Mac on Jamf Pro (1.15.0). It can ask the user instead of restarting
+    /// at once (`notifyingUser`, macOS 11.4 and later).
+    case restartComputer
+    /// A Mac on Jamf Pro (1.15.0).
+    case shutDownComputer
     case blankPush
     case renewProfile
     case redeployFramework
@@ -42,6 +47,8 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         switch self {
         case .lockComputer: "Lock Computer"
         case .wipeComputer: "Wipe Computer"
+        case .restartComputer: "Restart Computer"
+        case .shutDownComputer: "Shut Down Computer"
         case .blankPush: "Send Blank Push"
         case .renewProfile: "Renew MDM Profile"
         case .redeployFramework: "Redeploy Jamf Framework"
@@ -68,11 +75,19 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     }
 
     /// What the command does to the device, as the confirmation says it.
-    public func consequence(on product: Product) -> String {
+    ///
+    /// - Parameter notifyingUser: Restart Computer asks the user to restart
+    ///   instead (Apple’s `NotifyUser`); ignored by every other command.
+    public func consequence(on product: Product, notifyingUser: Bool = false) -> String {
         if product == .intune, let text = intuneConsequence { return text }
         return switch self {
         case .lockComputer: "The Mac will lock immediately and require the PIN to be used again."
         case .wipeComputer: "All data on the Mac will be erased. This can’t be undone."
+        case .restartComputer:
+            notifyingUser
+                ? "The Mac’s user is asked to restart when convenient and can dismiss the request. A Mac at the login window with no one logged in restarts immediately. Needs macOS 11.4 or later."
+                : "The Mac will restart immediately. Unsaved work in open apps may be lost."
+        case .shutDownComputer: "The Mac will shut down immediately and stay off until someone powers it back on. Unsaved work in open apps may be lost."
         case .blankPush: "The device will be asked to check in with MDM and process any pending commands."
         case .renewProfile: "The MDM enrollment profile will be renewed on the device."
         case .redeployFramework: "The Jamf management framework (the jamf binary) will be reinstalled on the Mac through MDM, so a Mac that stopped checking in but still responds to MDM checks in again."
@@ -104,9 +119,13 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         case .wipeComputer: "All data on the Mac will be erased and it returns to factory settings. This can’t be undone."
         case .unmanage: "The device is retired: company data and the management profile are removed, so Intune can no longer manage it. Its record is deleted too once the device acknowledges."
         case .deleteRecord: "The record will be deleted from Intune. The device itself stays enrolled and will reappear at its next check-in; Retire Device is what unmanages it."
-        case .lockComputer, .blankPush, .renewProfile, .redeployFramework: nil
+        case .lockComputer, .restartComputer, .shutDownComputer, .blankPush, .renewProfile, .redeployFramework: nil
         }
     }
+
+    /// Whether the command takes Apple’s `NotifyUser` option: Restart
+    /// Computer only (1.15.0).
+    public var canNotifyUser: Bool { self == .restartComputer }
 
     /// Shown with a destructive (red) button.
     public var isDestructive: Bool {
@@ -161,10 +180,15 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
             case .updateInventory, .restartMobile, .shutDownMobile, .unmanage, .deleteRecord: true
             case .lockMobile, .clearPasscode, .wipeMobile: kind == .mobileDevice
             case .wipeComputer: kind == .computer
-            case .lockComputer, .blankPush, .renewProfile, .redeployFramework: false
+            case .lockComputer, .restartComputer, .shutDownComputer, .blankPush, .renewProfile, .redeployFramework: false
             }
         }
         return switch (product, self) {
+        // Jamf School restarts Macs with Restart Device and can’t shut them down
+        case (.jamfPro, .restartComputer), (.jamfPro, .shutDownComputer):
+            kind == .computer
+        case (_, .restartComputer), (_, .shutDownComputer):
+            false
         case (_, .lockComputer), (_, .wipeComputer), (_, .redeployFramework):
             kind == .computer
         case (.jamfPro, .updateInventory), (.jamfPro, .restartMobile),
@@ -186,6 +210,8 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         switch self {
         case .lockComputer: .sendComputerRemoteLockCommand
         case .wipeComputer: .sendComputerRemoteWipeCommand
+        case .restartComputer: .sendComputerRestartCommand
+        case .shutDownComputer: .sendComputerShutDownCommand
         // Jamf Pro’s API description: v2/mdm/blank-push needs View MDM
         // command information (there is no "Send Blank Push")
         case .blankPush: .viewMDMCommandInformation
@@ -221,7 +247,7 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         // survives, and leaving them out asks for a plain erase
         case .wipeComputer, .wipeMobile: ("POST", "\(device)/wipe", Data("{}".utf8))
         case .deleteRecord: ("DELETE", device, nil)
-        case .lockComputer, .blankPush, .renewProfile, .redeployFramework: nil
+        case .lockComputer, .restartComputer, .shutDownComputer, .blankPush, .renewProfile, .redeployFramework: nil
         }
     }
 }
@@ -379,7 +405,9 @@ extension MDMCommand {
         switch self {
         case .renewProfile:
             return (target.udid ?? "").isEmpty ? .noUDID : nil
-        case .lockComputer, .lockMobile, .clearPasscode, .blankPush:
+        // Restart and Shut Down Computer go to `v2/mdm/commands` also over
+        // the Platform API, so they always need it
+        case .lockComputer, .lockMobile, .clearPasscode, .blankPush, .restartComputer, .shutDownComputer:
             return (target.managementID ?? "").isEmpty ? .noManagementID : nil
         case .restartMobile, .shutDownMobile:
             return !overPlatformAPI && (target.managementID ?? "").isEmpty ? .noManagementID : nil
@@ -422,6 +450,9 @@ extension MDMCommand {
         /// The command it confirms, and where; nil for any other action.
         public private(set) var command: MDMCommand?
         public private(set) var product: Product?
+        /// Restart Computer asks the user instead of restarting at once
+        /// (1.15.0): what to pass on when sending.
+        public private(set) var notifiesUser = false
 
         public static let pinLength = 6
 
@@ -454,16 +485,21 @@ extension MDMCommand {
         }
 
         /// A command’s confirmation, from its plan.
+        ///
+        /// - Parameter notifyingUser: Restart Computer asks the user instead
+        ///   of restarting at once; the message says so.
         public init(_ command: MDMCommand, plan: Plan, on product: Product, connectionName: String?,
-                    extra: [SkipReason: Int] = [:]) {
+                    extra: [SkipReason: Int] = [:], notifyingUser: Bool = false) {
             let receiving = plan.receiving
             self.init(action: command.title(on: product), subject: receiving.count == 1 ? receiving[0].serial : nil,
-                      count: receiving.count, message: command.consequence(on: product),
+                      count: receiving.count,
+                      message: command.consequence(on: product, notifyingUser: notifyingUser && command.canNotifyUser),
                       irreversible: !command.canBeUndone, connectionName: connectionName,
                       needsPIN: command.needsPIN(on: product), explanation: plan.explanation(extra: extra),
                       isDestructive: command.isDestructive)
             self.command = command
             self.product = product
+            notifiesUser = notifyingUser && command.canNotifyUser
         }
 
         /// No device receives it: it is refused, never sent.

@@ -3,8 +3,10 @@ import Foundation
 // Sending MDM commands to Jamf Pro, and deleting device records. Each
 // command goes where Jamf Pro carries it:
 // - Lock, Restart, Shut Down: `v2/mdm/commands`, one request per kind of
-//   device. Over the Platform API, Restart and Shut Down use its device
-//   actions instead, after looking the device up by serial.
+//   device. Over the Platform API, Restart and Shut Down of a mobile device
+//   use its device actions instead, after looking the device up by serial;
+//   a Mac’s (1.15.0) stay on `v2/mdm/commands`, which the gateway carries
+//   (`pro/v2/mdm/commands`, `device-actions:execute`).
 // - Wipe, Remove MDM Profile, Redeploy Framework: one request per device.
 // - Renew MDM Profile, Blank Push: one request for all, which can answer
 //   success and still name devices it didn’t process.
@@ -23,19 +25,23 @@ extension JamfPlatform.Client {
     ///   and Wipe Computer. Required for a command that can’t be undone or
     ///   takes a PIN (`needsApproval(on:)`), and then for exactly this
     ///   command on Jamf Pro and the devices that receive it.
+    /// - Parameter notifyingUser: Restart Computer only (1.15.0): the Mac’s
+    ///   user is asked to restart instead (Apple’s `NotifyUser`, macOS 11.4
+    ///   and later). Off by default; ignored by every other command.
     /// - Returns: what became of the command on each device, in the order given.
     /// - Throws: `MDMCommand.Refusal` when nothing is sent at all (no or
     ///   another approval, not over the Platform API, no PIN, no device with
     ///   what the address needs). Stopped during a wait, it returns what was
     ///   sent, the rest `.skipped(.stopped)` (1.3.2).
     public func send(_ command: MDMCommand, to targets: [MDMCommand.Target],
-                     approval: MDMCommand.Confirmation.Approval?) async throws -> MDMCommand.Result {
+                     approval: MDMCommand.Confirmation.Approval?, notifyingUser: Bool = false) async throws -> MDMCommand.Result {
         let receiving = command.plan(for: targets, on: .jamfPro, overPlatformAPI: server == .platformAPI).receiving
         try command.check(approval, on: .jamfPro, receiving: receiving.count)
-        return try await sendCommand(command, to: targets, pin: approval?.pin)
+        return try await sendCommand(command, to: targets, pin: approval?.pin, notifyingUser: notifyingUser && command.canNotifyUser)
     }
 
-    private func sendCommand(_ command: MDMCommand, to targets: [MDMCommand.Target], pin: String?) async throws -> MDMCommand.Result {
+    private func sendCommand(_ command: MDMCommand, to targets: [MDMCommand.Target], pin: String?,
+                             notifyingUser: Bool) async throws -> MDMCommand.Result {
         let overPlatformAPI = server == .platformAPI
         if overPlatformAPI && !command.worksOverPlatformAPI {
             throw MDMCommand.Refusal(MDMCommand.unavailableOverPlatformAPI(command))
@@ -58,14 +64,15 @@ extension JamfPlatform.Client {
         // Stopped during a wait: what was sent stays sent, the rest is
         // "not sent, stopped", never thrown away as a whole.
         do {
-            try await sendEach(command, plan.receiving, pin: pin, overPlatformAPI: overPlatformAPI, &run)
+            try await sendEach(command, plan.receiving, pin: pin, notifyingUser: notifyingUser,
+                               overPlatformAPI: overPlatformAPI, &run)
         } catch is CancellationError {
             run.stopRemaining()
         }
         return run.result
     }
 
-    private func sendEach(_ command: MDMCommand, _ receiving: [MDMCommand.Target], pin: String?,
+    private func sendEach(_ command: MDMCommand, _ receiving: [MDMCommand.Target], pin: String?, notifyingUser: Bool,
                           overPlatformAPI: Bool, _ run: inout CommandRun) async throws {
         switch command {
         case .deleteRecord:
@@ -111,12 +118,14 @@ extension JamfPlatform.Client {
                     return .sent
                 }
             }
-        case .lockComputer, .lockMobile, .restartMobile, .shutDownMobile:
+        case .lockComputer, .lockMobile, .restartMobile, .shutDownMobile, .restartComputer, .shutDownComputer:
             for kind in [MDMCommand.DeviceKind.computer, .mobileDevice] {
                 let batch = receiving.filter { $0.kind == kind }
                 guard !batch.isEmpty else { continue }
                 var data: [String: any Sendable] = ["commandType": Self.commandType(command)]
                 if command == .lockComputer, let pin { data["pin"] = pin }
+                // sent only when asked: without it the Mac restarts at once
+                if command == .restartComputer && notifyingUser { data["notifyUser"] = true }
                 do {
                     try await modernCommand(data, managementIDs: batch.compactMap(\.managementID),
                                             privilege: command.privilege(for: kind))
@@ -150,7 +159,7 @@ extension JamfPlatform.Client {
     private static func commandType(_ command: MDMCommand) -> String {
         switch command {
         case .lockComputer, .lockMobile: "DEVICE_LOCK"
-        case .restartMobile: "RESTART_DEVICE"
+        case .restartMobile, .restartComputer: "RESTART_DEVICE"
         default: "SHUT_DOWN_DEVICE"
         }
     }

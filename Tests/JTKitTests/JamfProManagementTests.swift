@@ -278,6 +278,8 @@ struct PrivilegeTableTests {
         "Send Mobile Device Remove Passcode Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",
         "Send Mobile Device Restart Device Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",
         "Send Mobile Device Shut Down Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",
+        "Send Computer Restart Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",
+        "Send Computer Shut Down Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",
         "Create Policies": "Classic API (policies); used by Jamf Deployer's preflight",
         "Read Patch Internal Source": "Classic API (patch sources)",
         "Read Patch External Source": "Classic API (patch sources)",

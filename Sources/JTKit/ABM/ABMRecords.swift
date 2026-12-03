@@ -215,10 +215,16 @@ extension ABM {
         public var sourceServerName: String?
         public var releaseEntityType: String?
         public var purchaseSourceType: String?
+        /// Apple’s category, e.g. `DEVICE_INVENTORY`, `ACCESS_MANAGEMENT`
+        /// (1.15.0). Raw: Apple adds values over time.
+        public var category: String?
+        /// What the event changed, e.g. `DEVICE`, `ROLE`, `WEBHOOK` (1.15.0). Raw.
+        public var subjectType: String?
 
         public init(id: String, dateTime: String? = nil, type: String? = nil, actorName: String? = nil,
                     outcome: String? = nil, targetServerName: String? = nil, sourceServerName: String? = nil,
-                    releaseEntityType: String? = nil, purchaseSourceType: String? = nil) {
+                    releaseEntityType: String? = nil, purchaseSourceType: String? = nil,
+                    category: String? = nil, subjectType: String? = nil) {
             self.id = id
             self.dateTime = dateTime
             self.type = type
@@ -228,6 +234,8 @@ extension ABM {
             self.sourceServerName = sourceServerName
             self.releaseEntityType = releaseEntityType
             self.purchaseSourceType = purchaseSourceType
+            self.category = category
+            self.subjectType = subjectType
         }
 
         public var isFailure: Bool { outcome?.uppercased() == "FAILURE" }

@@ -360,7 +360,8 @@ extension ABM {
                     targetServerName: payload["targetServerName"] as? String,
                     sourceServerName: (payload["serverName"] ?? payload["sourceServerName"]) as? String,
                     releaseEntityType: payload["releaseEntityType"] as? String,
-                    purchaseSourceType: payload["purchaseSourceType"] as? String)
+                    purchaseSourceType: payload["purchaseSourceType"] as? String,
+                    category: attributes["category"] as? String, subjectType: attributes["subjectType"] as? String)
             }
             let next = ((root["meta"] as? [String: Any])?["paging"] as? [String: Any])?["nextCursor"] as? String
             return AuditPage(events: events.sorted { ($0.dateTime ?? "") > ($1.dateTime ?? "") }, nextCursor: next)

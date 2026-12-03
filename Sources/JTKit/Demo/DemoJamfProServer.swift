@@ -328,6 +328,7 @@ public nonisolated final class DemoJamfProServer: DemoServer, @unchecked Sendabl
                     ? ["id": "1", "objectName": "Contoso Macs", "objectType": "Computer PreStage"] as [String: Any]
                     : NSNull(),
                 "site": ["id": record.siteID, "name": Self.sites.first { $0.0 == record.siteID }?.1 ?? "None"],
+                "awaitingConfiguration": false,
             ] as [String: Any],
             "hardware": ["serialNumber": device.serial, "model": device.model, "modelIdentifier": device.modelIdentifier],
             "operatingSystem": ["name": "macOS", "version": device.osVersion, "build": device.osVersion.hasPrefix("27") ? "27A5321" : "25G72"],
@@ -361,12 +362,14 @@ public nonisolated final class DemoJamfProServer: DemoServer, @unchecked Sendabl
                 "mdmProfileExpirationDate": DemoWorld.iso(daysAgo: -500, from: now),
                 "siteId": record.siteID,
                 "enrollmentMethodPrestage": ["mobileDevicePrestageId": "1", "profileName": "Contoso iPads"],
+                "awaitingConfiguration": false,
+                "returnToServiceEnabled": false,
             ] as [String: Any],
             "hardware": ["serialNumber": device.serial, "model": device.model, "modelIdentifier": device.modelIdentifier],
             "userAndLocation": ["username": device.username, "realName": device.user, "emailAddress": device.email,
                                 "departmentId": device.number <= 19 ? "3" : "4", "buildingId": "2", "room": ""],
             "security": ["passcodePresent": true, "passcodeCompliant": true, "passcodeCompliantWithProfile": true,
-                         "hardwareEncryption": 3],
+                         "hardwareEncryption": 3, "lockdownModeEnabled": false],
         ]
     }
 

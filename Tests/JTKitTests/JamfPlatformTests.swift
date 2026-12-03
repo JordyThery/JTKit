@@ -213,10 +213,11 @@ struct JamfPlatformClientTests {
 @Suite("User-Agent")
 @MainActor
 struct UserAgentTests {
-    @Test("AppName/version, without the spaces of the bundle name")
+    @Test("App%20Name/version JTKit/version: the bundle name’s spaces percent-encoded (1.15.0)")
     func format() {
-        #expect(JTKit.userAgent(info: ["CFBundleName": "Jamf Migrator", "CFBundleShortVersionString": "1.0.5"]) == "JamfMigrator/1.0.5")
-        #expect(JTKit.userAgent(info: ["CFBundleName": "Checkpoint"]) == "Checkpoint/0")
+        #expect(JTKit.userAgent(info: ["CFBundleName": "Jamf Migrator", "CFBundleShortVersionString": "1.0.5"])
+                == "Jamf%20Migrator/1.0.5 JTKit/\(JTKit.version)")
+        #expect(JTKit.userAgent(info: ["CFBundleName": "Checkpoint"]) == "Checkpoint/0 JTKit/\(JTKit.version)")
     }
 
     @Test("The recorder adds it to a request without one, e.g. an image on another host, and records no body of a success")

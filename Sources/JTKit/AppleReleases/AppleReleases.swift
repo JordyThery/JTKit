@@ -331,12 +331,14 @@ public enum AppleReleases {
         /// - Parameters:
         ///   - recorder: its session must not keep cookies (JTKit’s
         ///     ephemeral sessions don’t).
-        ///   - userAgent: the app’s own, e.g. “Software Update Dashboard/0.1”,
-        ///     as SOFA asks of the tools that read it.
+        ///   - userAgent: nil (the default, 1.15.0): JTKit’s own, the app’s
+        ///     name and version (“Software%20Update%20Dashboard/0.4.3
+        ///     JTKit/1.15.0”), which names the tool as SOFA asks of the tools
+        ///     that read it. A value given is sent as it is.
         ///   - sleep: the waits between retries; injectable for tests.
-        public init(recorder: RequestRecorder, userAgent: String, sofaURL: URL = Client.sofaURL, gdmfURL: URL = Client.gdmfURL,
+        public init(recorder: RequestRecorder, userAgent: String? = nil, sofaURL: URL = Client.sofaURL, gdmfURL: URL = Client.gdmfURL,
                     sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
-            let headers = ["User-Agent": userAgent, "Accept": "application/json"]
+            let headers = ["User-Agent": userAgent ?? JTKit.userAgent, "Accept": "application/json"]
             sofa = HTTPClient(baseURL: sofaURL, recorder: recorder, headers: headers, permits: { $0.isRead }, sleep: sleep)
             gdmf = HTTPClient(baseURL: gdmfURL, recorder: recorder, headers: headers, permits: { $0.isRead }, sleep: sleep)
         }

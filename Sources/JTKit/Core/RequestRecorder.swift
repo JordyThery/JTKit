@@ -8,7 +8,7 @@ import Foundation
 /// What an entry records, the same in every app:
 /// - method, full address (secret query parameters redacted), status,
 ///   duration, attempt, and the request and response headers, redacted;
-/// - JTKit’s User-Agent ("AppName/version", `JTKit.userAgent`) unless the
+/// - JTKit’s User-Agent ("App%20Name/1.0 JTKit/1.15.0", `JTKit.userAgent`) unless the
 ///   request sets its own;
 /// - request bodies never, and response bodies only for errors (status 400
 ///   and up), unless the request is marked safe (`recordsBodies`). Bodies
