@@ -159,9 +159,9 @@ extension JamfPlatform.Client {
     /// nil when the setting can’t be read.
     public func localAdminRotationTime() async -> Int? {
         struct Answer: Decodable { let passwordRotationTime: Int? }
-        // Jamf Pro’s API description lists this privilege for reading the setting
+        // Jamf Pro’s API description lists both privileges for reading the setting
         return try? await decoded(Answer.self, HTTPRequest(path: "pro/v2/local-admin-password/settings"),
-                                  privileges: [.readUserInitiatedEnrollment]).passwordRotationTime
+                                  privileges: [.readUserInitiatedEnrollment, .updateLocalAdminPasswordSettings]).passwordRotationTime
     }
 
     /// Reads a secret: nil for "none held" (404, or 400 `NOT_FOUND` where

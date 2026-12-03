@@ -205,7 +205,9 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
 
     /// The Jamf Pro privilege the command needs, named when Jamf Pro refuses
     /// it. Every command also needs “View MDM command information in Jamf Pro
-    /// API” (`JamfPro.Privilege.viewMDMCommandInformation`).
+    /// API” (`JamfPro.Privilege.viewMDMCommandInformation`), and Redeploy
+    /// Jamf Framework also needs “Read Computer Check-In”
+    /// (`JamfPro.Privilege.readComputerCheckIn`); a refusal names both.
     public func privilege(for kind: DeviceKind) -> JamfPro.Privilege {
         switch self {
         case .lockComputer: .sendComputerRemoteLockCommand

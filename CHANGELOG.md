@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.15.1 (2026-12-03)
+A patch release. Code written for 1.15.0 compiles and behaves the same, except for the privileges named below.
+
+### Fixed
+- Redeploy Jamf Framework (`v1/jamf-management-framework/redeploy/{id}`) names both privileges Jamf Pro needs for
+  it: “Send Computer Remote Command to Install Package” and “Read Computer Check-In”. A refusal now says “The API
+  role is missing one of these privileges: …” with both, instead of only the first.
+  `MDMCommand.privilege(for:)` still returns the command’s own privilege; its documentation names the second one.
+- `JamfPlatform.Client.localAdminRotationTime()` (`v2/local-admin-password/settings`) names both privileges Jamf Pro
+  needs for the read: “Read User-Initiated Enrollment” and “Update Local Admin Password Settings”. It still answers
+  nil when the setting can’t be read.
+
 ## 1.15.0 (2026-12-03)
 A minor release. Code written for 1.14 compiles unchanged, except a `switch` over `MDMCommand` without a `default`,
 which needs the two new cases.

@@ -5,7 +5,7 @@ import Foundation
 /// See ROADMAP.md for the plan.
 public enum JTKit {
     /// Version of this package. Keep in sync with the git tag.
-    public static let version = "1.15.0"
+    public static let version = "1.15.1"
 
     /// The User-Agent of every request JTKit makes unless the request sets
     /// its own, in the form Jamf’s application header guidelines ask for:
