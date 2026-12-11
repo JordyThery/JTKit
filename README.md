@@ -64,7 +64,7 @@ One client for both: devices, MDM servers, assignments, AppleCare coverage, Acti
 
 ### Demo Mode
 
-Fake Jamf Pro, Jamf Platform API, Jamf School, Intune and Apple servers inside the app, with sample data, so an app can be tried without a tenant. An app can add sample iPads and Macs in the middle of a software update, with Apple’s release data, to the demo Platform API, including Macs that missed the deadline, installs that hang and devices that left a Blueprint’s scope, and content caches in every state with ten days of history.
+Fake Jamf Pro, Jamf Platform API, Jamf School, Intune and Apple servers inside the app, with sample data, so an app can be tried without a tenant. An app can add sample iPads and Macs in the middle of a software update, with Apple’s release data, to the demo Platform API, including Macs that missed the deadline, installs that hang and devices that left a Blueprint’s scope, and content caches in every state with ten days of history. An app that shows several organizations at once can add a second, smaller demo Platform organization with its own samples, and make it unreachable while the app runs.
 
 ### Activity log and redaction
 

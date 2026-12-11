@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.16.0 (2026-12-11)
+A minor release. Code written for 1.15 compiles unchanged; a refused Jamf Platform API or Jamf Pro sign-in reads
+differently (see Changed). Demo Mode’s Contoso answers exactly as in 1.15.1.
+
+### Added
+- **A second demo Jamf Platform organization, opt-in:** `Connection.demoJamfPlatformEurope`, “Contoso Europe (Demo)”, a
+  second tenant of the same company with its own ID, environment and demo-network host
+  (`contoso-europe-platform.demo.invalid`), served by `DemoMode.jamfPlatformEurope()` and `source(for:)` from its own
+  server, `DemoMode.jamfPlatformEuropeServer`. An app shows it only by listing it among its demo connections
+  (`DemoConnectionChoice`), so every other app’s Demo Mode stays as it was. Its server starts with two device groups
+  and no Blueprints.
+- `DemoSoftwareUpdate.Organization`: one organization’s software update samples (devices, groups, Blueprints, rules,
+  history) with `install(on:now:)`, `deadline(now:)`, `macPairs`, `iPadPairs` and `pastRefreshes(now:)`. `.contoso`
+  is the set the statics describe; `.contosoEurope` has three iPads and four Macs (serials `ZZDEMOE…`), an iPad
+  Blueprint for 27.0.2, and a Mac Blueprint named “Contoso – Mac Update” like Contoso’s, with minor updates 14 days
+  after release. `DemoSoftwareUpdateServer(now:organization:)` serves either.
+- `DemoContentCaching.Organization` (`.contoso`, `.contosoEurope`) and `pastSweeps(of:now:)`: Contoso Europe’s caching
+  Blueprint, one cache that is OK, an offline Mac in scope that hasn’t received it, and a cache without a caching
+  Blueprint, all in Lyon Office (Berlin Office has no cache).
+- **A “can’t be reached” switch:** `DemoJamfPlatformServer.isUnreachable`, which an app can flip while it runs. While
+  on, every request to that server, the sign-in included, fails without an answer (“A server with the specified
+  hostname could not be found.”, not retried); other demo servers carry on. `DemoResponse.unreachable` and
+  `DemoResponse.failure` let any demo server answer that way. `DemoJamfPlatformServer.init` takes `environmentID:`
+  and `organizationName:` for the environment it lists.
+- `ConnectionRole.active(selection:all:demo:)`: the single role with “All” (an `AllConnectionsChoice`). The picker keeps
+  its VoiceOver name, “Connection: …”, instead of “Active connection: …” for a role built by hand.
+- `MDMCommand.privileges(for:)`: every Jamf Pro privilege a command needs, its own first (`privilege(for:)`, which
+  stays): Redeploy Jamf Framework also “Read Computer Check-In”; the commands sent through `v2/mdm/commands` also “View
+  MDM command information in Jamf Pro API”; Clear Passcode also “Read Mobile Devices”; Blank Push also “Send
+  Declarative Management Command”. `JamfPlatform.Client.localAdminRotationTimePrivileges` lists the two of the LAPS
+  settings read.
+- `JamfPlatform.APIError.technicalMessage(appHints:)`: the text `message(appHints:)` gave in 1.15.
+
+### Changed
+- **A refused sign-in reads as one plain sentence.** `JamfPlatform.APIError.message()` (and `localizedDescription`)
+  for a sign-in refused for its credentials (401, or 400 with OAuth’s `invalid_client`, `unauthorized_client` or
+  `invalid_grant`) is now “Sign-in failed: the client ID or secret isn’t accepted.” (“the username
+  or password” for a Jamf Pro user account), then the hints, instead of “Sign-in failed: HTTP 401 Unauthorized” and the
+  server’s error lines. The technical text stays: `technicalMessage()` and `report` give it as before, and the token
+  provider writes the status, the server’s error lines and the Trace ID to the activity log, as one warning on the
+  refused sign-in (the sign-in’s own contents are never recorded). Other sign-in failures (another 400, a server
+  error) and the Apple, Microsoft and plain `HTTPError` texts are unchanged. A test that checks a refused sign-in’s
+  “HTTP 401” or the server’s words should check `technicalMessage()` instead.
+- Redeploy Jamf Framework takes its two privileges from `privileges(for:)`; a refusal names the same two as in 1.15.1.
+
 ## 1.15.1 (2026-12-03)
 A patch release. Code written for 1.15.0 compiles and behaves the same, except for the privileges named below.
 

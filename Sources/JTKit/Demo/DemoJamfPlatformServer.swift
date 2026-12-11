@@ -101,6 +101,7 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
         var groups: [JamfPlatform.DeviceGroup]
         /// An app’s own services under a path of this server (`route(_:to:)`).
         var routes: [(path: [String], server: any DemoServer)] = []
+        var unreachable = false
     }
 
     private let state: OSAllocatedUnfairLock<State>
@@ -110,12 +111,24 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
     public let jamfPro: DemoJamfProObjects?
     private let pollsToSucceed: Int
     private let failDeployments: Bool
+    /// The environment the server answers for: its ID and organization name.
+    private let environmentID: String
+    private let organizationName: String?
 
     public var createCount: Int { state.withLock { $0.createCountValue } }
     public var deployCount: Int { state.withLock { $0.deployCountValue } }
     public var patchCount: Int { state.withLock { $0.patchCountValue } }
     /// Every request answered, sign-ins included.
     public var requestCount: Int { state.withLock { $0.requestCountValue } }
+
+    /// While on, the server can’t be reached: every request, the sign-in
+    /// included, fails without an answer (`DemoResponse.unreachable`), as for
+    /// a server that is down or a host that doesn’t resolve. Off by default;
+    /// the app can switch it while it runs (1.16.0).
+    public var isUnreachable: Bool {
+        get { state.withLock { $0.unreachable } }
+        set { state.withLock { $0.unreachable = newValue } }
+    }
 
     /// - Parameters:
     ///   - groups: the device groups; Contoso’s by default.
@@ -124,16 +137,21 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
     ///   - pollsToSucceed: reads of a deploying Blueprint before it reports success.
     ///   - failDeployments: deployments end as failed instead.
     ///   - jamfPro: the Jamf Pro behind the gateway (`/pro/…`, `/proclassic/…`); none by default.
+    ///   - environmentID, organizationName: the environment it lists; Contoso’s by default (1.16.0).
     public init(
         groups: [JamfPlatform.DeviceGroup]? = nil,
         blueprints: [LosslessJSON.Object]? = nil,
         scenario: DemoScenario? = nil,
         pollsToSucceed: Int = 3,
         failDeployments: Bool = false,
-        jamfPro: DemoJamfProObjects? = nil
+        jamfPro: DemoJamfProObjects? = nil,
+        environmentID: String = DemoSamples.platformEnvironmentID,
+        organizationName: String? = nil
     ) {
         self.scenario = scenario
         self.jamfPro = jamfPro
+        self.environmentID = environmentID
+        self.organizationName = organizationName
         var state = State(groups: scenario == .jamfSchool ? [] : (groups ?? DemoSamples.platformGroups))
         self.pollsToSucceed = pollsToSucceed
         self.failDeployments = failDeployments
@@ -214,6 +232,7 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
     // MARK: Requests
 
     public func respond(to request: DemoRequest) -> DemoResponse {
+        if isUnreachable { return .unreachable }
         let parts = request.pathSegments
         let method = request.method
         let isSignIn = method == "POST" && parts == ["auth", "token"]
@@ -254,8 +273,9 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
             }
             if method == "GET", parts == ["organization", "v1", "environments"] {
                 return .json(200, .object(LosslessJSON.Object(["results": .array([.object(LosslessJSON.Object([
-                    "id": .string(DemoSamples.platformEnvironmentID),
-                    "name": .string(scenario == .jamfSchool ? DemoSamples.schoolOrganization : DemoSamples.organization),
+                    "id": .string(environmentID),
+                    "name": .string(organizationName
+                        ?? (scenario == .jamfSchool ? DemoSamples.schoolOrganization : DemoSamples.organization)),
                 ]))])])))
             }
             guard parts.count >= 3, Array(parts[0...2]) == ["blueprints", "v1", "blueprints"] else {

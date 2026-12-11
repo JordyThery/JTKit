@@ -41,6 +41,19 @@ public nonisolated struct DemoResponse: Sendable {
     public static func json(_ status: Int, _ value: LosslessJSON) -> DemoResponse {
         DemoResponse(status: status, body: value.serialized())
     }
+
+    /// No answer at all: the request fails on the demo network with this
+    /// error, as when a server can’t be reached (1.16.0). Nil: the answer above.
+    public var failure: URLError.Code?
+
+    /// The answer of a server that can’t be reached: no answer, the request
+    /// fails as “A server with the specified hostname could not be found.”,
+    /// which isn’t retried (1.16.0).
+    public static var unreachable: DemoResponse {
+        var response = DemoResponse(status: 0, headers: [:])
+        response.failure = .cannotFindHost
+        return response
+    }
 }
 
 /// A fake service inside the app, e.g. `DemoJamfPlatformServer`.
@@ -131,6 +144,10 @@ nonisolated final class DemoURLProtocol: URLProtocol, @unchecked Sendable {
         let answer = server.respond(to: DemoRequest(
             method: request.httpMethod ?? "GET", url: url, headers: headers,
             body: request.httpBody ?? Self.read(request.httpBodyStream)))
+        if let failure = answer.failure {
+            client?.urlProtocol(self, didFailWithError: URLError(failure))
+            return
+        }
         if let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1",
                                           headerFields: answer.headers) {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

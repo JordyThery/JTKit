@@ -301,7 +301,9 @@ struct JamfPlatformErrorTests {
     @Test("Standard hints for a missing permission, a refused sign-in, limits and server errors")
     func hints() {
         #expect(error(403, #"{"httpStatus":403,"errors":[{"code":"BAD_PERMISSIONS"}]}"#).message().contains("missing a permission"))
-        #expect(error(401, #"{"error":"invalid_client"}"#, duringSignIn: true).message().hasPrefix("Sign-in failed: HTTP 401"))
+        #expect(error(401, #"{"error":"invalid_client"}"#, duringSignIn: true).message()
+            .hasPrefix("Sign-in failed: the client ID or secret isn’t accepted."))
+        #expect(error(401, #"{"error":"invalid_client"}"#, duringSignIn: true).technicalMessage().hasPrefix("Sign-in failed: HTTP 401"))
         #expect(error(429, "{}").standardHints.first?.contains("Wait a minute") == true)
         #expect(error(503, "{}").standardHints.first?.contains("Try again in a few minutes") == true)
         #expect(error(404, "{}").standardHints.isEmpty)

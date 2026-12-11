@@ -147,6 +147,14 @@ public final class DemoMode {
         source(of: .demoJamfPlatform)
     }
 
+    /// The demo’s second Jamf Platform API organization (1.16.0): "Contoso
+    /// Europe (Demo)", answered by `jamfPlatformEuropeServer`. Only for an
+    /// app that lists `Connection.demoJamfPlatformEurope` among its demo
+    /// connections; no other app’s demo shows it.
+    public func jamfPlatformEurope() -> DemoSource {
+        source(of: .demoJamfPlatformEurope)
+    }
+
     /// What a client needs for one of the demo connections
     /// (`Connection.demoConnections`): the connection, its fake secret and the
     /// demo network’s session. Nil for any other connection, so a real one
@@ -183,6 +191,11 @@ public final class DemoMode {
 
     /// The server behind `jamfPlatform()`, e.g. to add sample data.
     public var jamfPlatformServer: DemoJamfPlatformServer { services().platform }
+    /// The server behind `jamfPlatformEurope()` (1.16.0): its device groups
+    /// and environment only, until the app adds samples, e.g.
+    /// `DemoSoftwareUpdate.Organization.contosoEurope.install(on:)`. Its
+    /// `isUnreachable` switch makes it fail as a server that can’t be reached.
+    public var jamfPlatformEuropeServer: DemoJamfPlatformServer { services().platformEurope }
     /// The servers behind the other demo connections; they hold `DemoWorld`.
     public var jamfProServer: DemoJamfProServer { services().jamfPro }
     /// The servers behind "Contoso Source (Demo)" and "Contoso Destination
@@ -299,6 +312,20 @@ public nonisolated struct DemoMicrosoftSignIn: Sendable {
 }
 
 extension Connection {
+    /// Demo mode’s second Jamf Platform API connection (1.16.0): "Contoso
+    /// Europe (Demo)", a second tenant of the same company. Opt-in: an app
+    /// shows it only by listing it among its demo connections
+    /// (`DemoConnectionChoice`). Never saved.
+    public static let demoJamfPlatformEurope = Connection(
+        id: UUID(uuidString: DemoSamples.uuid(0xde02)) ?? UUID(),
+        name: "\(DemoSamples.europeOrganization) (Demo)",
+        service: .jamfPlatform,
+        region: .eu,
+        environmentID: DemoSamples.europePlatformEnvironmentID,
+        hostOverride: DemoSamples.europePlatformHost,
+        clientID: "contoso-europe-demo-client"
+    )
+
     /// Demo mode’s Jamf Platform API connection. Never saved.
     public static let demoJamfPlatform = Connection(
         id: UUID(uuidString: DemoSamples.uuid(0xde01)) ?? UUID(),
@@ -331,6 +358,8 @@ extension Connection {
 /// Every demo server of a launch, on one private network.
 nonisolated final class DemoServices: Sendable {
     let platform: DemoJamfPlatformServer
+    /// The second Platform organization, Contoso Europe (1.16.0).
+    let platformEurope: DemoJamfPlatformServer
     let jamfPro: DemoJamfProServer
     let jamfProSource: DemoJamfProServer
     let jamfProDestination: DemoJamfProServer
@@ -349,6 +378,9 @@ nonisolated final class DemoServices: Sendable {
         applePrivateKeyPEM = key.pemRepresentation
         platform = DemoJamfPlatformServer(scenario: scenario == .jamfSchool ? .jamfSchool : nil,
                                           jamfPro: .contosoPlatform())
+        platformEurope = DemoJamfPlatformServer(groups: DemoSamples.europePlatformGroups, blueprints: [],
+                                                environmentID: DemoSamples.europePlatformEnvironmentID,
+                                                organizationName: DemoSamples.europeOrganization)
         jamfPro = DemoJamfProServer(scenario: scenario)
         jamfProSource = DemoJamfProServer(objects: .contosoSource())
         jamfProDestination = DemoJamfProServer(objects: .contosoDestination(scenario: scenario))
@@ -360,6 +392,7 @@ nonisolated final class DemoServices: Sendable {
                                                   Connection.demoAppleSchool.clientID: key.publicKey])
         var servers: [String: any DemoServer] = [
             DemoSamples.platformHost: platform,
+            DemoSamples.europePlatformHost: platformEurope,
             DemoWorld.jamfProHost: jamfPro,
             DemoJamfProObjectSamples.sourceHost: jamfProSource,
             DemoJamfProObjectSamples.destinationHost: jamfProDestination,

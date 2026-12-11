@@ -166,7 +166,7 @@ extension JamfPlatform.Client {
 
     private func perDevice(_ command: MDMCommand, _ target: MDMCommand.Target, pin: String?) async throws {
         let id = JamfPlatform.pathSegment(target.recordID)
-        var privileges = [command.privilege(for: target.kind)]
+        let privileges = command.privileges(for: target.kind)
         let request: HTTPRequest
         switch (command, target.kind) {
         case (.wipeComputer, _):
@@ -180,9 +180,8 @@ extension JamfPlatform.Client {
         case (.unmanage, .mobileDevice):
             request = HTTPRequest(method: "POST", path: "pro/v2/mobile-devices/\(id)/unmanage")
         case (.redeployFramework, _):
+            // both privileges come from `privileges(for:)`
             request = HTTPRequest(method: "POST", path: "pro/v1/jamf-management-framework/redeploy/\(id)")
-            // Jamf Pro’s API description lists both privileges for it
-            privileges.append(.readComputerCheckIn)
         default:
             // Update Inventory: the one command still on the Classic API
             request = HTTPRequest(method: "POST", path: "proclassic/mobiledevicecommands/command/UpdateInventory/id/\(id)",

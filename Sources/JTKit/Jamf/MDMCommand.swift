@@ -208,6 +208,7 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     /// API” (`JamfPro.Privilege.viewMDMCommandInformation`), and Redeploy
     /// Jamf Framework also needs “Read Computer Check-In”
     /// (`JamfPro.Privilege.readComputerCheckIn`); a refusal names both.
+    /// `privileges(for:)` lists them all.
     public func privilege(for kind: DeviceKind) -> JamfPro.Privilege {
         switch self {
         case .lockComputer: .sendComputerRemoteLockCommand
@@ -228,6 +229,36 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         case .unmanage: kind == .computer ? .sendComputerUnmanageCommand : .unmanageMobileDevices
         case .deleteRecord: kind == .computer ? .deleteComputers : .deleteMobileDevices
         }
+    }
+
+    /// Every Jamf Pro privilege the command needs, from all the requests it
+    /// sends on Jamf Pro (directly or through the Platform API’s `/pro`), the
+    /// command’s own (`privilege(for:)`) first (1.16.0). E.g. for an API
+    /// role’s list, or a README’s permissions table:
+    ///
+    /// - Redeploy Jamf Framework: its own and “Read Computer Check-In”;
+    /// - the commands sent through `v2/mdm/commands` (Lock, Restart, Shut
+    ///   Down, Clear Passcode): their own and “View MDM command information
+    ///   in Jamf Pro API”; Clear Passcode also “Read Mobile Devices”, for the
+    ///   unlock token it reads first;
+    /// - Blank Push: “View MDM command information in Jamf Pro API” and
+    ///   “Send Declarative Management Command” (the DDM sync before it);
+    /// - the others: their own only.
+    ///
+    /// Restart and Shut Down Device over the Platform API’s device actions
+    /// need Jamf Account permissions instead, which this doesn’t list.
+    public func privileges(for kind: DeviceKind) -> [JamfPro.Privilege] {
+        let own = privilege(for: kind)
+        let others: [JamfPro.Privilege] = switch self {
+        // Jamf Pro’s API description lists both privileges for the redeploy
+        case .redeployFramework: [.readComputerCheckIn]
+        case .lockComputer, .lockMobile, .restartComputer, .restartMobile, .shutDownComputer, .shutDownMobile:
+            [.viewMDMCommandInformation]
+        case .clearPasscode: [.viewMDMCommandInformation, .readMobileDevices]
+        case .blankPush: [.sendDeclarativeManagementCommand]
+        case .wipeComputer, .wipeMobile, .renewProfile, .updateInventory, .unmanage, .deleteRecord: []
+        }
+        return [own] + others.filter { $0 != own }
     }
 
     /// On Intune: the Graph request the command is, for one managed device;

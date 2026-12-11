@@ -19,7 +19,65 @@ import Foundation
 /// demo device is in a site: odd numbers in Amsterdam Studio, even ones in
 /// Rotterdam Studio, which has devices and no cache. Addresses are from
 /// the documentation ranges.
+///
+/// From 1.16.0 the samples are per organization (`Organization`): the
+/// statics below are Contoso’s, unchanged, and `Organization.contosoEurope`
+/// has its own (`DemoSoftwareUpdate.Organization.contosoEurope`).
 public enum DemoContentCaching {
+    /// One organization’s content caching samples (1.16.0): its caching
+    /// Blueprint, the group it is scoped to, the Macs configured and the
+    /// Macs whose cache is activated, and its two sites.
+    public struct Organization: Sendable, Hashable {
+        public let blueprintID: String
+        public let groupID: String
+        public let platformGroupID: String
+        public let groupName: String
+        public let blueprintName: String
+        let blueprintDescription: String
+        /// The Macs the caching Blueprint is scoped to.
+        public let configured: [Int]
+        /// The Macs whose cache is activated.
+        public let caches: [Int]
+        /// The cache whose counters started again `resetDaysAgo` days ago, if any.
+        public let resetCache: Int?
+        public let resetDaysAgo: Int
+        /// The site of odd device numbers, and of even ones: (ID, name).
+        let oddSite: (id: String, name: String)
+        let evenSite: (id: String, name: String)
+
+        /// Contoso’s: the statics of `DemoContentCaching`.
+        public static let contoso = Organization(
+            blueprintID: DemoContentCaching.blueprintID, groupID: DemoContentCaching.groupID,
+            platformGroupID: DemoContentCaching.platformGroupID, groupName: DemoContentCaching.groupName,
+            blueprintName: DemoContentCaching.blueprintName, blueprintDescription: "Content caches for the studios",
+            configured: DemoContentCaching.configured, caches: DemoContentCaching.caches,
+            resetCache: DemoContentCaching.resetCache, resetDaysAgo: DemoContentCaching.resetDaysAgo,
+            oddSite: ("1", "Amsterdam Studio"), evenSite: ("2", "Rotterdam Studio"))
+
+        /// Contoso Europe’s: Office Mac 01 caches (OK, macOS 27), Office Mac
+        /// 04 (offline) is in the caching Blueprint’s scope and hasn’t received
+        /// it, and Office Mac 03 caches without a caching Blueprint. Odd numbers
+        /// in Lyon Office, even ones in Berlin Office (no cache).
+        public static let contosoEurope = Organization(
+            blueprintID: DemoSamples.uuid(0xb513), groupID: "613", platformGroupID: DemoSamples.uuid(0xd713),
+            groupName: "Office Cache Macs", blueprintName: "Contoso Europe – Content Caches",
+            blueprintDescription: "Content caches for the offices",
+            configured: [401, 404], caches: [401, 403], resetCache: nil, resetDaysAgo: 0,
+            oddSite: ("11", "Lyon Office"), evenSite: ("12", "Berlin Office"))
+
+        /// Odd numbers in one site, even ones in the other.
+        public func site(of number: Int) -> (id: String, name: String) {
+            number % 2 == 1 ? oddSite : evenSite
+        }
+
+        /// The configuration Jamf names for the Blueprint’s content caching declaration, and its step activation.
+        public var configuration: String { "Blueprint_\(blueprintID)_s1_c1_declaration_custom_0" }
+        public var activation: String { "Blueprint_\(blueprintID)_s1_c1_sys_act1" }
+
+        public static func == (lhs: Organization, rhs: Organization) -> Bool { lhs.blueprintID == rhs.blueprintID }
+        public func hash(into hasher: inout Hasher) { hasher.combine(blueprintID) }
+    }
+
     public static let blueprintID = DemoSamples.uuid(0xb503)
     public static let groupID = "603"
     public static let platformGroupID = DemoSamples.uuid(0xd703)
@@ -38,7 +96,7 @@ public enum DemoContentCaching {
 
     /// Odd device numbers in Amsterdam Studio, even ones in Rotterdam Studio.
     public static func site(of number: Int) -> (id: String, name: String) {
-        number % 2 == 1 ? ("1", "Amsterdam Studio") : ("2", "Rotterdam Studio")
+        Organization.contoso.site(of: number)
     }
 
     /// The configuration Jamf names for the Blueprint’s content caching declaration, and its step activation.
@@ -47,7 +105,7 @@ public enum DemoContentCaching {
 
     // MARK: The Blueprint
 
-    static func blueprint(now: Date) -> LosslessJSON.Object {
+    static func blueprint(now: Date, of organization: Organization = .contoso) -> LosslessJSON.Object {
         let created = DemoWorld.iso(daysAgo: 30, from: now, fractional: true)
         let updated = DemoWorld.iso(daysAgo: 20, from: now, fractional: true)
         let payload = LosslessJSON.Object([
@@ -76,16 +134,16 @@ public enum DemoContentCaching {
             .init(key: "activationPredicate", value: .null),
         ])
         return LosslessJSON.Object([
-            "id": .string(blueprintID),
-            "name": .string(blueprintName),
-            "description": .string("Content caches for the studios"),
+            "id": .string(organization.blueprintID),
+            "name": .string(organization.blueprintName),
+            "description": .string(organization.blueprintDescription),
             "created": .string(created),
             "updated": .string(updated),
             "deploymentState": .object(LosslessJSON.Object([
                 "state": .string("DEPLOYED"),
                 "lastDeployment": .object(LosslessJSON.Object(["started": .string(updated), "state": .string("SUCCEEDED")])),
             ])),
-            "scope": .object(LosslessJSON.Object(["deviceGroups": .array([.string(platformGroupID)])])),
+            "scope": .object(LosslessJSON.Object(["deviceGroups": .array([.string(organization.platformGroupID)])])),
             "steps": .array([.object(step)]),
         ])
     }
@@ -95,7 +153,7 @@ public enum DemoContentCaching {
     /// The `contentCaching` section of a Mac, as Jamf’s inventory gives it;
     /// a Mac without an activated cache has the section with zeros.
     /// - Parameter iso: an ISO 8601 date so many days ago.
-    static func section(_ number: Int, iso: (Double) -> String) -> [String: Any] {
+    static func section(_ number: Int, of organization: Organization = .contoso, iso: (Double) -> String) -> [String: Any] {
         var section: [String: Any] = [
             "computerContentCachingInformationId": String(number), "parents": [], "alerts": [], "activated": false,
             "active": false, "actualCacheBytesUsed": 0, "cacheDetails": [], "cacheBytesFree": 0, "cacheBytesLimit": 0,
@@ -110,7 +168,8 @@ public enum DemoContentCaching {
             "totalBytesReturnedToPeers": 0, "totalBytesStoredFromOrigin": 0, "totalBytesStoredFromParents": 0,
             "totalBytesStoredFromPeers": 0,
         ]
-        guard caches.contains(number), let figures = counters(number, daysAgo: 0) else { return section }
+        guard organization.caches.contains(number),
+              let figures = counters(number, daysAgo: 0, of: organization) else { return section }
         let g = gigabyte
         section.merge([
             "activated": true, "active": true, "registrationStatus": "CONTENT_CACHING_SUCCEEDED",
@@ -137,6 +196,14 @@ public enum DemoContentCaching {
                             "cacheBytesLimit": 100 * g, "reservedVolumeBytes": 25 * g, "pathPreventingAccess": NSNull(),
                             "resource": NSNull()] as [String: Any]],
             ]) { $1 }
+        case 401:
+            // Contoso Europe’s Office Mac 01
+            section.merge([
+                "cacheBytesUsed": 35 * g, "actualCacheBytesUsed": 35 * g, "cacheBytesLimit": 100 * g,
+                "maxCachePressureLast1HourPercentage": 5, "personalCacheBytesUsed": 0,
+                "cacheDetails": [category("Mac Software", 20 * g, 1), category("iOS Software", 10 * g, 2), category("Apps", 5 * g, 3)],
+                "parents": [parent(healthy: true)],
+            ]) { $1 }
         case 207:
             section.merge([
                 "active": false, "cacheStatus": "OK", "startupStatus": "FAILED",
@@ -146,7 +213,8 @@ public enum DemoContentCaching {
                 "cacheDetails": [category("Mac Software", 4 * g, 7)],
             ]) { $1 }
         default:
-            // Studio Mac 07, no caching Blueprint: no limit, some personal content
+            // Studio Mac 07 (and Contoso Europe’s Office Mac 03), no caching
+            // Blueprint: no limit, some personal content
             section.merge([
                 "cacheBytesUsed": 22 * g, "actualCacheBytesUsed": 22 * g, "personalCacheBytesUsed": 3 * g,
                 "cacheDetails": [category("Mac Software", 19 * g, 8), category("iCloud", 3 * g, 9)],
@@ -175,7 +243,8 @@ public enum DemoContentCaching {
     /// A cache’s counters so many days ago: served and fetched since its
     /// counters started, and when that was (days ago). Studio Mac 05’s
     /// started again `resetDaysAgo` days ago.
-    static func counters(_ number: Int, daysAgo: Int) -> (served: Int64, fromOrigin: Int64, sinceDaysAgo: Double)? {
+    static func counters(_ number: Int, daysAgo: Int,
+                         of organization: Organization = .contoso) -> (served: Int64, fromOrigin: Int64, sinceDaysAgo: Double)? {
         let g = gigabyte
         let perDay: (served: Int64, origin: Int64)
         switch number {
@@ -183,11 +252,14 @@ public enum DemoContentCaching {
         case 205: perDay = (9 * g, 3 * g)
         case 207: perDay = (g / 2, g / 4)
         case 209: perDay = (2 * g, g)
+        // Contoso Europe
+        case 401: perDay = (3 * g, g)
+        case 403: perDay = (g, g / 2)
         default: return nil
         }
-        if number == resetCache, daysAgo < resetDaysAgo {
-            let days = Int64(resetDaysAgo - daysAgo)
-            return (perDay.served * days, perDay.origin * days, Double(resetDaysAgo))
+        if number == organization.resetCache, daysAgo < organization.resetDaysAgo {
+            let days = Int64(organization.resetDaysAgo - daysAgo)
+            return (perDay.served * days, perDay.origin * days, Double(organization.resetDaysAgo))
         }
         let days = Int64(40 - daysAgo)
         return (perDay.served * days, perDay.origin * days, 40)
@@ -199,8 +271,8 @@ public enum DemoContentCaching {
     /// keeps them. Studio Mac 01 and 05 send `content-cache.info` (the
     /// Blueprint asks for it); Studio Mac 07 doesn’t (no Blueprint).
     /// - Parameter time: a server time (no zone) so many days ago.
-    static func statusItems(_ number: Int, time: (Double) -> String) -> [[String: Any]] {
-        guard caches.contains(number) else { return [] }
+    static func statusItems(_ number: Int, of organization: Organization = .contoso, time: (Double) -> String) -> [[String: Any]] {
+        guard organization.caches.contains(number) else { return [] }
         let now = 0.02
         var items: [[String: Any]] = []
         func add(_ key: String, _ value: String, _ daysAgo: Double = now) {
@@ -227,18 +299,20 @@ public enum DemoContentCaching {
             add("content-cache.status.registration-error", "NOT_ACTIVATED")
             add("content-cache.status.registration-response-code", "403")
         }
-        if number == 201 || number == 205 {
-            let used = number == 201 ? 61 * g : 94 * g
+        if number == 201 || number == 205 || number == 401 {
+            let used = number == 201 ? 61 * g : number == 401 ? 35 * g : 94 * g
             add("content-cache.info.cache-used", String(used))
             add("content-cache.info.cache-free", String(400 * g))
             add("content-cache.info.cache-limit", String(100 * g))
             add("content-cache.info.cache-status", "OK")
-            add("content-cache.info.max-cache-pressure-last-hour", number == 201 ? "0.08" : "0.72")
+            add("content-cache.info.max-cache-pressure-last-hour", number == 201 ? "0.08" : number == 401 ? "0.05" : "0.72")
             add("content-cache.info.personal-cache-used", "0")
             add("content-cache.info.personal-cache-free", String(400 * g))
             add("content-cache.info.personal-cache-limit", "0")
             add("content-cache.info.cache-details", number == 201
                 ? "Mac Software : \(38 * g),iOS Software : \(15 * g),Apps : \(8 * g)"
+                : number == 401
+                ? "Mac Software : \(20 * g),iOS Software : \(10 * g),Apps : \(5 * g)"
                 : "iOS Software : \(52 * g),Mac Software : \(30 * g),Other : \(12 * g)")
             add("content-cache.parents", "[{identifier=\(DemoSamples.uuid(0xca00).uppercased()), address=192.0.2.1, port=49100, healthy=true, version=265.40.2}]")
         } else {
@@ -258,7 +332,7 @@ public enum DemoContentCaching {
     /// How the Blueprint’s declaration stands on a configured Mac: nil when it hasn’t received it.
     static func declarationStatus(_ number: Int) -> (status: String, active: Bool, reasons: [[String: Any]])? {
         switch number {
-        case 201, 205: ("SUCCESSFUL", true, [])
+        case 201, 205, 401: ("SUCCESSFUL", true, [])
         case 207: ("UNSUCCESSFUL", false, [["code": "Error.ConfigurationFailed",
                                              "description": "The content cache couldn’t be configured.", "details": []] as [String: Any]])
         default: nil
@@ -267,8 +341,9 @@ public enum DemoContentCaching {
 
     /// The declaration reports a Mac has for the caching Blueprint: its
     /// configuration and its step activation.
-    static func reports(_ number: Int, deviceID: String, reported: String, changed: String) -> [[String: Any]] {
-        guard configured.contains(number), let state = declarationStatus(number) else { return [] }
+    static func reports(_ number: Int, of organization: Organization = .contoso, deviceID: String, reported: String,
+                        changed: String) -> [[String: Any]] {
+        guard organization.configured.contains(number), let state = declarationStatus(number) else { return [] }
         func report(_ identifier: String, _ type: String, _ status: String, _ active: Bool, _ reasons: [[String: Any]],
                     payloadType: String?) -> [String: Any] {
             var report: [String: Any] = ["declarationIdentifier": identifier, "deviceId": deviceID, "channel": "SYSTEM", "type": type,
@@ -278,8 +353,8 @@ public enum DemoContentCaching {
             return report
         }
         return [
-            report(activation, "ACTIVATION", "SUCCESSFUL", true, [], payloadType: nil),
-            report(configuration, "CONFIGURATION", state.status, state.active, state.reasons,
+            report(organization.activation, "ACTIVATION", "SUCCESSFUL", true, [], payloadType: nil),
+            report(organization.configuration, "CONFIGURATION", state.status, state.active, state.reasons,
                    payloadType: JamfPlatform.ContentCacheSettings.declarationType),
         ]
     }
@@ -290,17 +365,23 @@ public enum DemoContentCaching {
     /// counter reset of Studio Mac 05 three days ago. An app seeds its
     /// first demo sweep with them, as it seeds its history.
     public static func pastSweeps(now: Date = Date()) -> [ContentCacheRules.CacheSnapshot] {
+        pastSweeps(of: .contoso, now: now)
+    }
+
+    /// One organization’s ten days of sweeps, as `pastSweeps(now:)` (1.16.0).
+    public static func pastSweeps(of organization: Organization, now: Date = Date()) -> [ContentCacheRules.CacheSnapshot] {
         (1...10).reversed().flatMap { daysAgo -> [ContentCacheRules.CacheSnapshot] in
             let date = now.addingTimeInterval(-Double(daysAgo) * 86_400)
-            return caches.compactMap { number in
-                guard let figures = counters(number, daysAgo: daysAgo) else { return nil }
+            return organization.caches.compactMap { number in
+                guard let figures = counters(number, daysAgo: daysAgo, of: organization) else { return nil }
                 let health: ContentCacheRules.CacheHealth.Level = number == 207 ? .fault : number == 205 ? .warning : .ok
                 return ContentCacheRules.CacheSnapshot(
                     date: date, cacheID: String(number),
                     countersSince: now.addingTimeInterval(-figures.sinceDaysAgo * 86_400), serverGuid: guid(number),
                     served: figures.served, fromOrigin: figures.fromOrigin,
-                    used: [201: 61 * gigabyte, 205: 94 * gigabyte, 207: 4 * gigabyte, 209: 22 * gigabyte][number],
-                    pressurePercent: number == 205 ? 60 + daysAgo : 8, health: health)
+                    used: [201: 61 * gigabyte, 205: 94 * gigabyte, 207: 4 * gigabyte, 209: 22 * gigabyte,
+                           401: 35 * gigabyte, 403: 22 * gigabyte][number],
+                    pressurePercent: number == 205 ? 60 + daysAgo : number == 401 ? 5 : 8, health: health)
             }
         }
     }
