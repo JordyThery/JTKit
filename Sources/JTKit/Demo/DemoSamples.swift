@@ -38,6 +38,20 @@ public nonisolated enum DemoSamples {
     public static let platformEnvironmentID = uuid(0xde70)
     public static let platformHost = "contoso-platform.\(DemoNetwork.reservedDomain)"
 
+    /// The second demo Jamf Platform organization (1.16.0): a second tenant
+    /// of the same company, for an app that lists it (`Connection.demoJamfPlatformEurope`).
+    public static let europeOrganization = "Contoso Europe"
+    public static let europeEnvironmentID = uuid(0xde71)
+    public static let europePlatformHost = "contoso-europe-platform.\(DemoNetwork.reservedDomain)"
+
+    /// Device groups of the Contoso Europe environment.
+    public static let europePlatformGroups: [JamfPlatform.DeviceGroup] = [
+        JamfPlatform.DeviceGroup(id: uuid(0xd611), name: "All Managed Macs", description: "Every managed Mac",
+                                 deviceType: .computer, groupType: .smart, memberCount: 4),
+        JamfPlatform.DeviceGroup(id: uuid(0xd612), name: "Shop iPads", description: "",
+                                 deviceType: .mobile, groupType: .smart, memberCount: 3),
+    ]
+
     /// Device groups of the Contoso environment.
     public static let platformGroups: [JamfPlatform.DeviceGroup] = [
         JamfPlatform.DeviceGroup(id: uuid(0xd601), name: "All Managed Macs", description: "Every managed Mac",

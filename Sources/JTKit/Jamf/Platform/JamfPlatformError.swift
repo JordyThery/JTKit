@@ -279,7 +279,39 @@ extension JamfPlatform {
 
         /// The message: the error, the app’s hints (its own, then `extraHints`),
         /// then the standard ones, each shown once.
+        ///
+        /// A refused sign-in (400 or 401) reads as one plain sentence (1.16.0),
+        /// “Sign-in failed: the client ID or secret isn’t accepted.” (“the
+        /// username or password” for a Jamf Pro user account), without the
+        /// HTTP status or the server’s words; `technicalMessage` keeps them
+        /// for the activity log and bug reports.
         public func message(appHints extraHints: [String] = []) -> String {
+            message(appHints: extraHints, plain: true)
+        }
+
+        /// The message with everything the server said: the HTTP status line,
+        /// its error lines and the Trace ID, then the hints, as before 1.16.0.
+        /// The same as `message(appHints:)` for every error but a refused
+        /// sign-in. For the activity log and bug reports (1.16.0).
+        public func technicalMessage(appHints extraHints: [String] = []) -> String {
+            message(appHints: extraHints, plain: false)
+        }
+
+        /// The sentence for a sign-in refused with 400 or 401: the credentials
+        /// weren’t accepted (1.16.0).
+        public var plainSignInFailure: String? {
+            guard case let .signIn(status, _, _) = kind, status == 400 || status == 401 else { return nil }
+            return server == .jamfPro && signIn == .usernamePassword
+                ? Self.signInFailedUserAccount
+                : Self.signInFailedAPIClient
+        }
+
+        /// “Sign-in failed: the client ID or secret isn’t accepted.”
+        public static let signInFailedAPIClient = "Sign-in failed: the client ID or secret isn’t accepted."
+        /// “Sign-in failed: the username or password isn’t accepted.”
+        public static let signInFailedUserAccount = "Sign-in failed: the username or password isn’t accepted."
+
+        private func message(appHints extraHints: [String], plain: Bool) -> String {
             var lines: [String]
             switch kind {
             case let .refused(method, path):
@@ -287,7 +319,11 @@ extension JamfPlatform {
             case let .transport(_, _, _, message):
                 lines = ["Network error: \(message)"]
             case let .signIn(status, body, text):
-                lines = ["Sign-in failed: " + Self.statusLine(status)] + Self.detailLines(body: body, text: text)
+                if plain, let sentence = plainSignInFailure {
+                    lines = [sentence]
+                } else {
+                    lines = ["Sign-in failed: " + Self.statusLine(status)] + Self.detailLines(body: body, text: text)
+                }
             case let .status(status, body, text, _, _):
                 lines = [Self.statusLine(status)] + Self.detailLines(body: body, text: text)
             case .invalidEnvironmentID:
@@ -340,7 +376,7 @@ extension JamfPlatform {
             default:
                 break
             }
-            lines.append(message())
+            lines.append(technicalMessage())
             return Redaction.text(lines.joined(separator: "\n"))
         }
 

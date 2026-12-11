@@ -287,6 +287,6 @@ extension Connection {
     /// Every demo connection of Apple Business and Apple School Manager and the MDMs.
     static let demoConnections: [Connection] = [
         .demoAppleBusiness, .demoAppleSchool, .demoJamfPro, .demoJamfSchool, .demoIntune, .demoJamfPlatform,
-        .demoJamfProSource, .demoJamfProDestination,
+        .demoJamfProSource, .demoJamfProDestination, .demoJamfPlatformEurope,
     ]
 }

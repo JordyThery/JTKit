@@ -50,11 +50,16 @@ public struct ConnectionRole {
     }
 
     /// The single role of apps that use one connection at a time.
-    /// - Parameter demo: the demo connections it offers while demo mode is on
-    ///   (see `DemoConnectionChoice`); nil for an app without demo mode.
-    public static func active(selection: Binding<UUID?>, demo: DemoConnectionChoice? = nil) -> ConnectionRole {
+    /// - Parameters:
+    ///   - all: offers "All" below the connections, e.g. "All Connections"
+    ///     (see `AllConnectionsChoice`); none by default (1.16.0). The picker
+    ///     keeps its VoiceOver name, "Connection: …", also with "All".
+    ///   - demo: the demo connections it offers while demo mode is on
+    ///     (see `DemoConnectionChoice`); nil for an app without demo mode.
+    public static func active(selection: Binding<UUID?>, all: AllConnectionsChoice? = nil,
+                              demo: DemoConnectionChoice? = nil) -> ConnectionRole {
         ConnectionRole("Active connection", useTitle: "Use This Connection", selection: selection,
-                       services: nil, all: nil, demo: demo, accessibilityName: ConnectionMenuText.menuTitle)
+                       services: nil, all: all, demo: demo, accessibilityName: ConnectionMenuText.menuTitle)
     }
 
     /// Whether a connection can have this role.

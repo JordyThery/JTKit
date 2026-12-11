@@ -164,8 +164,14 @@ extension JamfPlatform {
             guard (200..<300).contains(response.statusCode) else {
                 let text = String(data: data, encoding: .utf8)
                 let cleaned = text.map { Data(Redaction.removing(secrets, from: $0).utf8) } ?? data
-                throw HTTPError.status(HTTPResponse(status: response.statusCode, headers: [:], data: cleaned),
-                                       method: "POST", path: tokenURL.path(), duringSignIn: true)
+                let error = HTTPError.status(HTTPResponse(status: response.statusCode, headers: [:], data: cleaned),
+                                             method: "POST", path: tokenURL.path(), duringSignIn: true)
+                // the sign-in's contents are never recorded (they hold the secret or a
+                // token), so the activity log gets the refusal's status and the server's
+                // words (redacted, without the secret) here: an app can show a plain
+                // sentence while the log keeps the detail (1.16.0)
+                await recorder.note("POST", tokenURL.path(), note: error.description, category: "Sign-in", isWarning: true)
+                throw error
             }
             let (value, lifetime) = try Self.parse(data, now: issuedAt)
             scope = Self.scope(in: data)

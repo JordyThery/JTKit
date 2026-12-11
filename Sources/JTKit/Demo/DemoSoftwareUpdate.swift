@@ -90,12 +90,14 @@ public enum DemoSoftwareUpdate {
         public let nextAttempt: NextAttempt?
         /// Why it installs (`softwareupdate.install-reason`): `declaration`, `install-tonight`, …
         public let installReason: String
+        /// The start of its serial number: `ZZDEMOU` for Contoso, `ZZDEMOE` for Contoso Europe (1.16.0).
+        public let serialPrefix: String
 
         /// When Jamf Pro last heard from it, in days.
         public var contactDaysAgo: Double { contactOverride ?? Double(lastContactDaysAgo) + 0.1 }
 
         public var id: Int { number }
-        public var serial: String { String(format: "ZZDEMOU%02d%@", number % 100, family == .mac ? "M" : "D") }
+        public var serial: String { String(format: "%@%02d%@", serialPrefix, number % 100, family == .mac ? "M" : "D") }
         public var managementID: String { DemoSamples.uuid(0x7500 + number) }
         public var platformID: String { DemoSamples.uuid(0x9500 + number) }
         public var udid: String { DemoSamples.uuid(0x5500 + number).uppercased() }
@@ -208,20 +210,16 @@ public enum DemoSoftwareUpdate {
 
     public static var devices: [Device] { iPads + macs }
 
-    /// Hands the paths to the update server and adds the two Blueprints.
+    /// Hands the paths to the update server and adds the two Blueprints:
+    /// Contoso’s (`Organization.contoso`). Another organization’s samples:
+    /// `Organization.install(on:now:)` (1.16.0).
     public static func install(on platform: DemoJamfPlatformServer, now: Date = Date()) {
-        let server = DemoSoftwareUpdateServer(now: now)
-        for path in DemoSoftwareUpdateServer.paths { platform.route(path, to: server) }
-        platform.add(blueprints(now: now) + [DemoContentCaching.blueprint(now: now)])
+        Organization.contoso.install(on: platform, now: now)
     }
 
     /// The deadline as Blueprints write it: the device’s local time.
     public static func deadline(now: Date) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
-        let day = calendar.date(byAdding: .day, value: deadlineInDays, to: now) ?? now
-        let parts = calendar.dateComponents([.year, .month, .day], from: day)
-        return String(format: "%04d-%02d-%02dT17:00:00", parts.year ?? 2026, parts.month ?? 1, parts.day ?? 1)
+        Organization.contoso.deadline(now: now)
     }
 
     // MARK: Declarations
@@ -255,37 +253,11 @@ public enum DemoSoftwareUpdate {
 
     /// The Mac Blueprint’s minor updates: one pair per version range, for
     /// the boards that run it. The range for macOS 27 stops at 27.0.1, so a
-    /// Mac on 27.0.2 gets no update from it.
-    public static let macPairs: [DeclarationPair] = [
-        macPair(1, "^27[.]0([.][0-1])?$", boards: ["J413AP", "J613AP"]),
-        macPair(2, "^26[.][0-5]([.][0-9]+)*$", boards: ["J413AP", "J613AP"]),
-        macPair(3, "^15[.]([0-6]([.][0-9]+)*|7([.][0-3])?)$", boards: ["J413AP", "J613AP", "J132AP"]),
-    ]
+    /// Mac on 27.0.2 gets no update from it. Contoso’s.
+    public static var macPairs: [DeclarationPair] { Organization.contoso.macPairs }
 
-    /// The iPad Blueprint: one pair per step, each step for its OS family.
-    public static let iPadPairs: [DeclarationPair] = [
-        DeclarationPair(blueprintID: iPadBlueprintID, step: 1, number: 1,
-                        predicate: "@status(device.operating-system.family) == 'iPadOS'", family: .iPad, versions: nil, boards: []),
-        // the iOS step: for iPhones, never for these iPads
-        DeclarationPair(blueprintID: iPadBlueprintID, step: 2, number: 1,
-                        predicate: "@status(device.operating-system.family) == 'iOS'", family: nil, versions: nil, boards: []),
-    ]
-
-    private static func macPair(_ number: Int, _ versions: String, boards: [String]) -> DeclarationPair {
-        let list = boards.map { "\"\($0)\"" }.joined(separator: ", ")
-        return DeclarationPair(
-            blueprintID: macBlueprintID, step: 1, number: number,
-            predicate: "status.device.operating-system.family == \"macOS\" AND status.device.operating-system.version MATCHES "
-                + "\"\(versions)\" AND status.softwareupdate.device-id IN {\(list)}",
-            family: .mac, versions: versions, boards: boards)
-    }
-
-    /// The Blueprint pairs a device holds: none for the Loaner Macs, which
-    /// no Blueprint reaches.
-    static func pairs(for device: Device) -> [DeclarationPair] {
-        if loanerMacNumbers.contains(device.number) { return [] }
-        return device.family == .mac ? macPairs : iPadPairs
-    }
+    /// The iPad Blueprint: one pair per step, each step for its OS family. Contoso’s.
+    public static var iPadPairs: [DeclarationPair] { Organization.contoso.iPadPairs }
 
     /// The two Macs of the static Loaner Macs group.
     static let loanerMacNumbers: Set<Int> = [207, 208]
@@ -332,128 +304,41 @@ public enum DemoSoftwareUpdate {
     /// own that has left the scope since (`formerMembers`). Each day back, fewer
     /// devices were on target.
     public static func pastRefreshes(now: Date = Date()) -> [PastRefresh] {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
-        let earlierDeadline = calendar.date(byAdding: .day, value: -3, to: now) ?? now
-        let parts = calendar.dateComponents([.year, .month, .day], from: earlierDeadline)
-        let earlierLocal = String(format: "%04d-%02d-%02dT17:00:00", parts.year ?? 2026, parts.month ?? 1, parts.day ?? 1)
-        var refreshes: [PastRefresh] = []
-        for (blueprint, family) in [(iPadBlueprintID, Family.iPad), (macBlueprintID, Family.mac)] {
-            let current = devices.filter { $0.family == family && $0.state == .onTarget && $0.betaEnrollment == nil }.map(\.number)
-            let pilot = JamfPro.DeviceGroup(groupID: "699", name: family == .iPad ? "Pilot iPads" : "Pilot Macs", isSmart: false,
-                                            kind: family == .iPad ? .mobileDevice : .computer)
-            for daysAgo in (1...5).reversed() {
-                let earlier = daysAgo > 3
-                let enforcement: JamfPlatform.SoftwareUpdateBlock.Enforcement = switch (family, earlier) {
-                case (.iPad, true): .specific(targetOSVersion: "27.0.1", targetLocalDateTime: earlierLocal, detailsURL: nil)
-                case (.mac, true): .semantic(minorEnforceAfterDays: 14, deploymentTime: "17:00")
-                case (.iPad, false):
-                    .specific(targetOSVersion: targetVersion, targetLocalDateTime: deadline(now: now), detailsURL: "https://intranet.contoso.example/updates")
-                case (.mac, false): .semantic(minorEnforceAfterDays: macDelayDays, deploymentTime: macDeploymentTime)
-                }
-                let piloting = (2...3).contains(daysAgo)
-                refreshes.append(PastRefresh(daysAgo: daysAgo, blueprintID: blueprint, enforcement: enforcement,
-                                             extraScopeGroup: piloting ? pilot : nil,
-                                             onTarget: Set(current.dropLast(min(daysAgo, current.count))),
-                                             formerMembers: piloting ? formerDevices.filter { $0.family == family } : []))
-            }
-        }
-        return refreshes
+        Organization.contoso.pastRefreshes(now: now)
     }
 
-    static func blueprints(now: Date) -> [LosslessJSON.Object] {
-        let updated = DemoWorld.iso(daysAgo: Double(updateStartedDaysAgo), from: now, fractional: true)
-        func update(_ predicate: String?, name: String) -> LosslessJSON {
-            var step: [LosslessJSON.Object.Member] = [
-                .init(key: "name", value: .string(name)),
-                .init(key: "components", value: .array([.object(LosslessJSON.Object([
-                    "identifier": .string("com.jamf.ddm.sw-updates"),
-                    "configuration": .object(LosslessJSON.Object([
-                        "enforcementType": .string("MANUAL"),
-                        "targetOSVersion": .string(targetVersion),
-                        "targetLocalDateTime": .string(deadline(now: now)),
-                        "detailsURL": .object(LosslessJSON.Object(["Value": .string("https://intranet.contoso.example/updates"),
-                                                                   "Included": .bool(true)])),
-                    ])),
-                ]))])),
-            ]
-            if let predicate { step.append(.init(key: "activationPredicate", value: .string(predicate))) }
-            return .object(LosslessJSON.Object(step))
-        }
-        let minorUpdates = LosslessJSON.object(LosslessJSON.Object([
-            .init(key: "name", value: .string("macOS")),
-            .init(key: "components", value: .array([.object(LosslessJSON.Object([
-                "identifier": .string("com.jamf.ddm.sw-updates"),
-                "configuration": .object(LosslessJSON.Object([
-                    "enforcementType": .string("AUTOMATIC"), "strategy": .string("SEMANTIC"),
-                    "rules": .object(LosslessJSON.Object(["minor": .object(LosslessJSON.Object([
-                        "enforceAfterDays": .number(.init(macDelayDays)), "deploymentTime": .string(macDeploymentTime)]))])),
-                ])),
-            ])), .object(LosslessJSON.Object([
-                "identifier": .string("com.jamf.ddm.software-update-settings"),
-                "configuration": .object(LosslessJSON.Object([
-                    "RecommendedCadence": .object(LosslessJSON.Object(["Value": .string("All"), "Included": .bool(true)])),
-                    "AutomaticActions": .object(LosslessJSON.Object([
-                        "Download": .object(LosslessJSON.Object(["Value": .string("AlwaysOn"), "Included": .bool(true)]))])),
-                ])),
-            ]))])),
-        ]))
-        func blueprint(_ id: String, _ name: String, group: String, steps: [LosslessJSON]) -> LosslessJSON.Object {
-            LosslessJSON.Object([
-                "id": .string(id),
-                "name": .string(name),
-                "description": .string(id == macBlueprintID ? "Minor updates \(macDelayDays) days after release"
-                                        : "Everyone on \(targetVersion) within \(deadlineInDays) days"),
-                "created": .string(DemoWorld.iso(daysAgo: 40, from: now, fractional: true)),
-                "updated": .string(updated),
-                "deploymentState": .object(LosslessJSON.Object([
-                    "state": .string("DEPLOYED"),
-                    "lastDeployment": .object(LosslessJSON.Object(["started": .string(updated), "state": .string("SUCCEEDED")])),
-                ])),
-                "scope": .object(LosslessJSON.Object(["deviceGroups": .array([.string(group)])])),
-                "steps": .array(steps),
-            ])
-        }
-        return [
-            blueprint(iPadBlueprintID, "Contoso – iPad Update", group: iPadPlatformGroupID, steps: [
-                update("@status(device.operating-system.family) == 'iPadOS'", name: "iPadOS"),
-                update("@status(device.operating-system.family) == 'iOS'", name: "iOS"),
-            ]),
-            blueprint(macBlueprintID, "Contoso – Mac Update", group: macPlatformGroupID, steps: [minorUpdates]),
-        ]
-    }
-
-    private static func ipad(_ number: Int, _ name: String, _ model: String, _ identifier: String, _ os: String,
-                             _ zone: String?, _ state: State, contact: Int = 0, passcode: Bool = false,
-                             supervised: Bool = true, ownership: String = "Institutional", appleType: String? = nil,
-                             statusAtContact: Bool = false) -> Device {
+    static func ipad(_ number: Int, _ name: String, _ model: String, _ identifier: String, _ os: String,
+                     _ zone: String?, _ state: State, contact: Int = 0, passcode: Bool = false,
+                     supervised: Bool = true, ownership: String = "Institutional", appleType: String? = nil,
+                     statusAtContact: Bool = false, serialPrefix: String = "ZZDEMOU") -> Device {
         Device(number: number, family: .iPad, name: name, model: model, modelIdentifier: identifier, boardID: nil,
                osVersion: os, osBuild: DemoAppleReleaseServer.build(of: os, mac: false), timeZone: zone,
                lastContactDaysAgo: contact, state: state, passcodePresent: passcode, supervised: supervised,
                deviceOwnershipType: ownership, appleEnrollmentType: appleType ?? (supervised ? "supervised" : "device"),
                deadlineOf: nil, betaEnrollment: nil, rapidSecurityResponse: nil, batteryHealth: nil, fileVaultState: nil,
                bootstrapToken: nil, statusAtContact: statusAtContact, contactOverride: nil, nextAttempt: nil,
-               installReason: "declaration")
+               installReason: "declaration", serialPrefix: serialPrefix)
     }
 
-    private static func mac(_ number: Int, _ name: String, _ model: String, _ identifier: String, _ board: String,
-                            _ os: String, _ state: State, contact: Int = 0, rapidSecurityResponse: String? = nil,
-                            battery: String = "normal", fileVault: String = "ENCRYPTED", bootstrap: String = "ESCROWED",
-                            build: String? = nil, beta: String? = nil, supervised: Bool = true, deadlineOf: String? = nil,
-                            statusAtContact: Bool = false, contactOverride: Double? = nil, nextAttempt: NextAttempt? = nil,
-                            installReason: String = "declaration") -> Device {
+    static func mac(_ number: Int, _ name: String, _ model: String, _ identifier: String, _ board: String,
+                    _ os: String, _ state: State, contact: Int = 0, rapidSecurityResponse: String? = nil,
+                    battery: String = "normal", fileVault: String = "ENCRYPTED", bootstrap: String = "ESCROWED",
+                    build: String? = nil, beta: String? = nil, supervised: Bool = true, deadlineOf: String? = nil,
+                    statusAtContact: Bool = false, contactOverride: Double? = nil, nextAttempt: NextAttempt? = nil,
+                    installReason: String = "declaration", serialPrefix: String = "ZZDEMOU") -> Device {
         Device(number: number, family: .mac, name: name, model: model, modelIdentifier: identifier, boardID: board,
                osVersion: os, osBuild: build ?? DemoAppleReleaseServer.build(of: os, mac: true), timeZone: nil,
                lastContactDaysAgo: contact, state: state, passcodePresent: false, supervised: supervised,
                deviceOwnershipType: nil, appleEnrollmentType: nil, deadlineOf: deadlineOf, betaEnrollment: beta,
                rapidSecurityResponse: rapidSecurityResponse, batteryHealth: battery, fileVaultState: fileVault,
                bootstrapToken: bootstrap, statusAtContact: statusAtContact, contactOverride: contactOverride, nextAttempt: nextAttempt,
-               installReason: installReason)
+               installReason: installReason, serialPrefix: serialPrefix)
     }
 }
 
 /// Answers the demo Platform API’s group, inventory, DDM status and
-/// declaration report paths for `DemoSoftwareUpdate`’s devices (read only).
+/// declaration report paths for one organization’s devices (read only):
+/// Contoso’s by default, `DemoSoftwareUpdate.Organization` from 1.16.0.
 public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked Sendable {
     static let paths = [
         "pro/v2/mobile-device-groups", "pro/v1/computer-groups", "pro/v3/computer-groups",
@@ -462,13 +347,17 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
     ]
 
     private let now: Date
+    private let organization: DemoSoftwareUpdate.Organization
     private let lock = NSLock()
     /// How often each scope group’s members were read (their first page).
     private var membershipReads: [DemoSoftwareUpdate.Family: Int] = [:]
 
-    public init(now: Date = Date()) {
+    public init(now: Date = Date(), organization: DemoSoftwareUpdate.Organization = .contoso) {
         self.now = now
+        self.organization = organization
     }
+
+    private var caching: DemoContentCaching.Organization { organization.caching }
 
     /// The pilot devices (`formerDevices`) of a family that are in the
     /// Blueprint’s scope group: only until that group’s members are read a
@@ -483,55 +372,63 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
             return reads
         }
         let inScope = membership ? reads == 0 : reads <= 1
-        return inScope ? DemoSoftwareUpdate.formerDevices.filter { $0.family == family } : []
+        return inScope ? organization.formerDevices.filter { $0.family == family } : []
     }
 
     /// Every device Jamf knows, in a scope or not: the pilot devices too.
-    private var known: [DemoSoftwareUpdate.Device] { DemoSoftwareUpdate.devices + DemoSoftwareUpdate.formerDevices }
+    private var known: [DemoSoftwareUpdate.Device] { organization.devices + organization.formerDevices }
 
     public func respond(to request: DemoRequest) -> DemoResponse {
         guard request.method == "GET" else { return DemoJSON.response(405, ["httpStatus": 405, "errors": []]) }
         let p = request.pathSegments
         switch p.count {
         case 3 where p == ["pro", "v2", "mobile-device-groups"]:
-            return DemoJSON.response(200, [
-                ["id": 501, "name": "Field iPads", "description": "iPads of the field team", "isSmartGroup": true],
-                ["id": 601, "name": "Spare iPads", "description": "", "isSmartGroup": false],
-            ])
+            var groups: [[String: Any]] = [
+                ["id": Int(organization.iPadGroupID) ?? 0, "name": organization.iPadGroupName,
+                 "description": organization.iPadGroupDescription, "isSmartGroup": true],
+            ]
+            if let spare = organization.spareIPadGroupID {
+                groups.append(["id": Int(spare) ?? 0, "name": "Spare iPads", "description": "", "isSmartGroup": false])
+            }
+            return DemoJSON.response(200, groups)
         case 5 where Array(p[0...3]) == ["pro", "v2", "mobile-device-groups", "smart-group-membership"]
             || Array(p[0...3]) == ["pro", "v2", "mobile-device-groups", "static-group-membership"]:
-            if p[4] == DemoSoftwareUpdate.spareIPadGroupID, p[3] == "static-group-membership" {
+            if let spare = organization.spareIPadGroupID, p[4] == spare, p[3] == "static-group-membership" {
                 return page([], request)
             }
-            guard p[4] == DemoSoftwareUpdate.iPadGroupID, p[3] == "smart-group-membership" else { return notFound() }
+            guard p[4] == organization.iPadGroupID, p[3] == "smart-group-membership" else { return notFound() }
             let firstPage = (Int(request.query["page"] ?? "0") ?? 0) == 0
-            return page((DemoSoftwareUpdate.iPads + pilots(.iPad, membership: firstPage)).map(mobileRecord), request)
+            return page((organization.iPads + pilots(.iPad, membership: firstPage)).map(mobileRecord), request)
         case 3 where p == ["pro", "v2", "groups"]:
             // the Platform API's IDs of the groups the Blueprints are scoped to,
             // in the shape of Jamf's reference (groupType MOBILE or COMPUTER, smart)
             return page([
-                ["groupPlatformId": DemoSoftwareUpdate.iPadPlatformGroupID, "groupJamfProId": DemoSoftwareUpdate.iPadGroupID,
-                 "groupName": "Field iPads", "groupType": "MOBILE", "smart": true],
-                ["groupPlatformId": DemoSoftwareUpdate.macPlatformGroupID, "groupJamfProId": DemoSoftwareUpdate.macGroupID,
-                 "groupName": "Studio Macs", "groupType": "COMPUTER", "smart": true],
-                ["groupPlatformId": DemoContentCaching.platformGroupID, "groupJamfProId": DemoContentCaching.groupID,
-                 "groupName": DemoContentCaching.groupName, "groupType": "COMPUTER", "smart": true],
+                ["groupPlatformId": organization.iPadPlatformGroupID, "groupJamfProId": organization.iPadGroupID,
+                 "groupName": organization.iPadGroupName, "groupType": "MOBILE", "smart": true],
+                ["groupPlatformId": organization.macPlatformGroupID, "groupJamfProId": organization.macGroupID,
+                 "groupName": organization.macGroupName, "groupType": "COMPUTER", "smart": true],
+                ["groupPlatformId": caching.platformGroupID, "groupJamfProId": caching.groupID,
+                 "groupName": caching.groupName, "groupType": "COMPUTER", "smart": true],
             ], request)
         case 3 where p == ["pro", "v1", "computer-groups"]:
-            return DemoJSON.response(200, [
-                ["id": "601", "name": "Studio Macs", "description": "Macs of the design studio", "smartGroup": true],
-                ["id": "602", "name": "Loaner Macs", "description": "", "smartGroup": false],
-                ["id": DemoContentCaching.groupID, "name": DemoContentCaching.groupName, "description": "Macs that cache content",
+            var groups: [[String: Any]] = [
+                ["id": organization.macGroupID, "name": organization.macGroupName, "description": organization.macGroupDescription,
                  "smartGroup": true],
-            ])
+            ]
+            if let loaner = organization.loanerMacGroupID {
+                groups.append(["id": loaner, "name": "Loaner Macs", "description": "", "smartGroup": false])
+            }
+            groups.append(["id": caching.groupID, "name": caching.groupName, "description": "Macs that cache content",
+                           "smartGroup": true])
+            return DemoJSON.response(200, groups)
         case 5 where Array(p[0...3]) == ["pro", "v3", "computer-groups", "smart-group-membership"]:
-            if p[4] == DemoContentCaching.groupID { return DemoJSON.response(200, ["members": DemoContentCaching.configured]) }
-            guard p[4] == DemoSoftwareUpdate.macGroupID else { return notFound() }
+            if p[4] == caching.groupID { return DemoJSON.response(200, ["members": caching.configured]) }
+            guard p[4] == organization.macGroupID else { return notFound() }
             return DemoJSON.response(200, ["members": (studioMacs + pilots(.mac, membership: true)).map(\.number)])
         case 4 where Array(p[0...2]) == ["proclassic", "computergroups", "id"]:
-            guard p[3] == DemoSoftwareUpdate.loanerMacGroupID else { return notFound() }
+            guard let loaner = organization.loanerMacGroupID, p[3] == loaner else { return notFound() }
             return DemoJSON.response(200, ["computer_group": [
-                "id": 602, "name": "Loaner Macs", "is_smart": false,
+                "id": Int(loaner) ?? 0, "name": "Loaner Macs", "is_smart": false,
                 "computers": loanerMacs.map { ["id": $0.number, "name": $0.name, "serial_number": $0.serial] },
             ]])
         case 3 where p == ["pro", "v4", "computers-inventory"]:
@@ -542,14 +439,15 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
                 .sorted { $0.number < $1.number }
             return page(macs.map { device in
                 var record = computerRecord(device)
-                record["contentCaching"] = DemoContentCaching.section(device.number, iso: iso)
+                record["contentCaching"] = DemoContentCaching.section(device.number, of: caching, iso: iso)
                 // only the sections asked for, as Jamf answers
                 return DemoJSON.sections(of: record, for: request)
             }, request)
         case 5 where Array(p[0...2]) == ["pro", "v1", "ddm"] && p[4] == "status-items":
             guard let device = known.first(where: { $0.managementID == p[3] }),
                   device.state != .noReport else { return notFound() }
-            return DemoJSON.response(200, ["statusItems": statusItems(device) + DemoContentCaching.statusItems(device.number, time: serverTime)])
+            return DemoJSON.response(200, ["statusItems": statusItems(device)
+                + DemoContentCaching.statusItems(device.number, of: caching, time: serverTime)])
         case 6 where Array(p[0...3]) == ["ddm", "report", "v1", "devices"] && p[5] == "declarations":
             guard let device = known.first(where: { $0.platformID == p[4] }) else { return notFound() }
             return reportPage(device, request)
@@ -579,11 +477,12 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
         }
     }
 
+    /// The Mac Blueprint’s group (Contoso’s Studio Macs): every Mac but the Loaner Macs.
     private var studioMacs: [DemoSoftwareUpdate.Device] {
-        DemoSoftwareUpdate.macs.filter { !DemoSoftwareUpdate.loanerMacNumbers.contains($0.number) }
+        organization.macs.filter { !organization.loanerMacNumbers.contains($0.number) }
     }
     private var loanerMacs: [DemoSoftwareUpdate.Device] {
-        DemoSoftwareUpdate.macs.filter { DemoSoftwareUpdate.loanerMacNumbers.contains($0.number) }
+        organization.macs.filter { organization.loanerMacNumbers.contains($0.number) }
     }
 
     // MARK: Records
@@ -608,8 +507,8 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
             "appleEnrollmentType": device.appleEnrollmentType ?? "supervised",
             "passcodePresent": device.passcodePresent, "batteryLevel": device.number == 106 ? 18 : 64 + device.number % 30,
             "batteryHealth": "NORMAL", "availableSpaceMb": device.number == 103 ? 1_900 : 41_000, "capacityMb": 128_000,
-            "roaming": false, "dataRoamingEnabled": false, "building": "Contoso HQ", "department": "Field Team",
-            "site": ["id": DemoContentCaching.site(of: device.number).id, "name": DemoContentCaching.site(of: device.number).name],
+            "roaming": false, "dataRoamingEnabled": false, "building": organization.building, "department": organization.department,
+            "site": ["id": caching.site(of: device.number).id, "name": caching.site(of: device.number).name],
         ]
         if let zone = device.timeZone { record["timeZone"] = zone }
         return record
@@ -619,7 +518,7 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
         [
             "id": String(device.number), "udid": device.udid,
             "general": ["name": device.name, "managementId": device.managementID,
-                        "site": ["id": DemoContentCaching.site(of: device.number).id, "name": DemoContentCaching.site(of: device.number).name],
+                        "site": ["id": caching.site(of: device.number).id, "name": caching.site(of: device.number).name],
                         "lastContactTime": iso(device.contactDaysAgo),
                         "reportDate": iso(device.contactDaysAgo + 0.1), "supervised": device.supervised,
                         "remoteManagement": ["managed": true]],
@@ -645,7 +544,7 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
         func add(_ key: String, _ value: Any, _ daysAgo: Double = recent) {
             items.append(["key": key, "value": value, "lastUpdateTime": serverTime(daysAgo)])
         }
-        let reported = device.state == .onTarget ? DemoSoftwareUpdate.targetVersion : device.osVersion
+        let reported = reportedVersion(device)
         add("device.operating-system.version", reported)
         let build = reported == device.osVersion ? device.osBuild : DemoAppleReleaseServer.build(of: reported, mac: device.family == .mac)
         add("device.operating-system.build-version", build)
@@ -664,14 +563,15 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
             // the pending version's own deadline, or the one of the version the declaration moved on to
             let due = device.deadlineOf ?? version
             // a Mac that missed the deadline reports its next install attempt instead
+            let delay = organization.macDelayDays, time = organization.macDeploymentTime
             let target = device.family == .mac
-                ? device.nextAttempt.map { DemoAppleReleaseServer.macNextAttempt(of: due, $0, now: now) }
-                    ?? DemoAppleReleaseServer.macDeadline(of: due, now: now)
-                : DemoSoftwareUpdate.deadline(now: now)
+                ? device.nextAttempt.map { DemoAppleReleaseServer.macNextAttempt(of: due, $0, now: now, delayDays: delay) }
+                    ?? DemoAppleReleaseServer.macDeadline(of: due, now: now, delayDays: delay, time: time)
+                : organization.deadline(now: now)
             add("softwareupdate.pending-version",
                 "{os-version=\(version), build-version=\(DemoAppleReleaseServer.build(of: version, mac: device.family == .mac)), target-local-date-time=\(target)}")
             let reason = device.installReason == "declaration"
-                ? "{softwareupdate-reason=declaration, declaration-id=Blueprint_\(device.family == .mac ? DemoSoftwareUpdate.macBlueprintID : DemoSoftwareUpdate.iPadBlueprintID)_s1_c1_sys_cfg1}"
+                ? "{softwareupdate-reason=declaration, declaration-id=Blueprint_\(device.family == .mac ? organization.macBlueprintID : organization.iPadBlueprintID)_s1_c1_sys_cfg1}"
                 : "{softwareupdate-reason=\(device.installReason)}"
             add("softwareupdate.install-reason", "{reason=[\(reason)]}")
         }
@@ -700,7 +600,7 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
 
     /// The version a device’s report gives, which its declarations’ predicates see.
     private func reportedVersion(_ device: DemoSoftwareUpdate.Device) -> String {
-        device.state == .onTarget ? DemoSoftwareUpdate.targetVersion : device.osVersion
+        device.state == .onTarget ? organization.targetVersion(of: device.family) : device.osVersion
     }
 
     /// Every declaration report of one device: each Blueprint pair (an
@@ -710,7 +610,7 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
     func reports(_ device: DemoSoftwareUpdate.Device) -> [[String: Any]] {
         guard device.state != .noReport else { return [] }
         let reported = iso(device.contactDaysAgo + 0.2)
-        let changed = iso(Double(DemoSoftwareUpdate.updateStartedDaysAgo))
+        let changed = iso(Double(organization.updateStartedDaysAgo))
         func report(_ identifier: String, _ type: String, status: String, active: Bool, valid: String = "VALID",
                     reasons: [[String: Any]] = []) -> [String: Any] {
             ["declarationIdentifier": identifier, "deviceId": device.platformID, "channel": "SYSTEM", "type": type,
@@ -718,7 +618,7 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
              "lastReportTime": reported]
         }
         var results: [[String: Any]] = []
-        for pair in DemoSoftwareUpdate.pairs(for: device) {
+        for pair in organization.pairs(for: device) {
             if pair.applies(to: device, version: reportedVersion(device)) {
                 let configuration = DemoSoftwareUpdate.configurationStatus(device)
                 results.append(report(pair.activation, "ACTIVATION", status: "SUCCESSFUL", active: true))
@@ -735,7 +635,7 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
         }
         results.append(report("com.contoso.wifi", "CONFIGURATION", status: "SUCCESSFUL", active: true))
         if device.family == .mac {
-            results += DemoContentCaching.reports(device.number, deviceID: device.platformID, reported: reported,
+            results += DemoContentCaching.reports(device.number, of: caching, deviceID: device.platformID, reported: reported,
                                                  changed: iso(20))
         }
         return results
@@ -784,7 +684,7 @@ public nonisolated final class DemoSoftwareUpdateServer: DemoServer, @unchecked 
                                                                           "description": "filter is required"]]])
         }
         // the pilot devices report the Blueprints' declarations while they are in scope
-        let results = (DemoSoftwareUpdate.devices + pilots(.iPad) + pilots(.mac)).flatMap(reports)
+        let results = (organization.devices + pilots(.iPad) + pilots(.mac)).flatMap(reports)
             .filter { $0["declarationIdentifier"] as? String == identifier && Self.passes($0, filter: filter) }
         guard !results.isEmpty else { return notFound() }
         let page = Int(request.query["page"] ?? "0") ?? 0
@@ -841,23 +741,25 @@ public nonisolated final class DemoAppleReleaseServer: DemoServer, @unchecked Se
     /// The deadline a Mac reports for a pending version, as a moment with
     /// an offset (as Macs write it): the Mac Blueprint’s delay after the
     /// release, at its time of day in UTC (22:59).
-    static func macDeadline(of version: String, now: Date) -> String {
-        macText(macDeadlineDay(of: version, now: now).addingTimeInterval(seconds(DemoSoftwareUpdate.macDeploymentTime + ":00")))
+    static func macDeadline(of version: String, now: Date, delayDays: Int = DemoSoftwareUpdate.macDelayDays,
+                            time: String = DemoSoftwareUpdate.macDeploymentTime) -> String {
+        macText(macDeadlineDay(of: version, now: now, delayDays: delayDays).addingTimeInterval(seconds(time + ":00")))
     }
 
     /// A Mac’s next install attempt after the deadline of `version`, as it writes it.
-    static func macNextAttempt(of version: String, _ attempt: DemoSoftwareUpdate.NextAttempt, now: Date) -> String {
-        let day = macDeadlineDay(of: version, now: now).addingTimeInterval(Double(attempt.daysAfterDeadline) * 86_400)
+    static func macNextAttempt(of version: String, _ attempt: DemoSoftwareUpdate.NextAttempt, now: Date,
+                               delayDays: Int = DemoSoftwareUpdate.macDelayDays) -> String {
+        let day = macDeadlineDay(of: version, now: now, delayDays: delayDays).addingTimeInterval(Double(attempt.daysAfterDeadline) * 86_400)
         return macText(day.addingTimeInterval(seconds(attempt.time)))
     }
 
     /// The day (midnight UTC) of the Mac Blueprint’s deadline for `version`.
-    private static func macDeadlineDay(of version: String, now: Date) -> Date {
+    private static func macDeadlineDay(of version: String, now: Date, delayDays: Int) -> Date {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
         let daysAgo = macReleases.first { $0.version == version }?.daysAgo ?? 0
         let day = calendar.startOfDay(for: now.addingTimeInterval(-Double(daysAgo) * 86_400))
-        return calendar.date(byAdding: .day, value: DemoSoftwareUpdate.macDelayDays, to: day) ?? day
+        return calendar.date(byAdding: .day, value: delayDays, to: day) ?? day
     }
 
     /// `HH:mm:ss` as seconds after midnight.
