@@ -60,7 +60,7 @@ struct Release116Tests {
         #expect(demo.mode.jamfPlatformEuropeServer !== demo.mode.jamfPlatformServer)
 
         let europe = try await demo.client(.demoJamfPlatformEurope).environments()
-        #expect(europe.map(\.name) == ["Contoso Europe"] && europe.map(\.id) == [DemoSamples.europeEnvironmentID])
+        #expect(europe.map(\.name) == ["Contoso Europe"] && europe.map(\.id) == [DemoSamples.europePlatformEnvironmentID])
         let contoso = try await demo.client(.demoJamfPlatform).environments()
         #expect(contoso.map(\.name) == ["Contoso"] && contoso.map(\.id) == [DemoSamples.platformEnvironmentID])
     }
@@ -70,7 +70,7 @@ struct Release116Tests {
         let bare = demo(installEurope: false)
         #expect(try await JamfPlatform.Blueprints(client: bare.client(.demoJamfPlatformEurope)).list().isEmpty)
         let groups = try await bare.client(.demoJamfPlatformEurope).deviceGroups()
-        #expect(groups.map(\.name) == ["All Managed Macs", "Shop iPads"])
+        #expect(groups.map(\.name) == ["All Managed Macs", "All Managed iPads"])
 
         let full = demo()
         let contoso = try await JamfPlatform.Blueprints(client: full.client(.demoJamfPlatform)).list().map(\.name)
@@ -121,22 +121,24 @@ struct Release116Tests {
         #expect(macs.ruleText(blocks: macs.blocks) == "Minor updates, 14 days after their release")
     }
 
-    @Test("Europe’s content caches: one OK, one configured without a cache, one without a caching Blueprint")
+    @Test("Europe’s content caches: one OK, an offline Mac configured without a cache, one without a caching Blueprint")
     func europeCaches() async throws {
         let demo = demo()
         let result = try await ContentCacheRules.Sweep(client: try demo.client(.demoJamfPlatformEurope)).read()
         #expect(result.problems.isEmpty)
-        #expect(Set(result.caches.map(\.id)) == ["401", "404"])
+        #expect(Set(result.caches.map(\.id)) == ["401", "403"])
         let ok = try #require(result.caches.first { $0.id == "401" })
         #expect(ok.health.level == .ok && ok.siteName == "Lyon Office" && !ok.isUnplanned)
-        #expect(try #require(result.caches.first { $0.id == "404" }).isUnplanned)
+        #expect(try #require(result.caches.first { $0.id == "403" }).isUnplanned)
         let blueprint = try #require(result.cachingBlueprints.first)
         #expect(result.cachingBlueprints.count == 1 && blueprint.name == "Contoso Europe – Content Caches")
-        #expect(blueprint.configured.map(\.id) == ["401", "403"])
+        #expect(blueprint.configured.map(\.id) == ["401", "404"])
+        let offline = try #require(blueprint.configured.first { $0.id == "404" })
+        #expect(!offline.isActivated && offline.declaration != .applied, "Office Mac 04 is offline")
 
         let now = Date()
         let sweeps = DemoContentCaching.pastSweeps(of: .contosoEurope, now: now)
-        #expect(Set(sweeps.map(\.cacheID)) == ["401", "404"] && sweeps.count == 20)
+        #expect(Set(sweeps.map(\.cacheID)) == ["401", "403"] && sweeps.count == 20)
         #expect(DemoContentCaching.pastSweeps(now: now) == DemoContentCaching.pastSweeps(of: .contoso, now: now))
     }
 
@@ -218,7 +220,12 @@ struct Release116Tests {
         #expect(!error.message().contains("HTTP 401") && !error.message().contains("unauthorized_client"))
         #expect(error.localizedDescription == error.message())
         #expect(error.plainSignInFailure == JamfPlatform.APIError.signInFailedAPIClient)
-        #expect(refusedSignIn(400).message().hasPrefix(JamfPlatform.APIError.signInFailedAPIClient))
+        #expect(refusedSignIn(400).message().hasPrefix(JamfPlatform.APIError.signInFailedAPIClient), "unauthorized_client")
+        // a 400 that isn't about the credentials keeps the server's words
+        var badRequest = refusedSignIn(400)
+        badRequest.kind = .signIn(status: 400, body: JamfPlatform.ErrorBody(errors: [.init(code: "invalid_scope")]), text: nil)
+        #expect(badRequest.plainSignInFailure == nil)
+        #expect(badRequest.message().hasPrefix("Sign-in failed: HTTP 400"))
         // the app's own hint comes once, after the sentence
         #expect(error.message(appHints: ["Check Settings › Connections."]).components(separatedBy: "\n")
             == [JamfPlatform.APIError.signInFailedAPIClient, "Check Settings › Connections."] + error.standardHints)
@@ -251,6 +258,8 @@ struct Release116Tests {
         #expect(note.hasPrefix("Sign-in failed: HTTP 401 Unauthorized\n"))
         #expect(note.contains("unauthorized_client") && note.contains("Invalid client or Invalid client credentials"))
         #expect(!note.contains("wrong"), "never the secret")
+        #expect(!note.contains("Check the client ID"), "the error's own lines, without the hints")
+        #expect(log.entries.filter { $0.category == "Sign-in" && $0.isWarning }.count == 1, "one note per refused sign-in")
     }
 
     @Test("A Jamf Pro user account’s sentence names the username and password; other statuses keep the status line")

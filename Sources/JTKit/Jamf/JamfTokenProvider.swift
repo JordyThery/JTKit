@@ -167,10 +167,13 @@ extension JamfPlatform {
                 let error = HTTPError.status(HTTPResponse(status: response.statusCode, headers: [:], data: cleaned),
                                              method: "POST", path: tokenURL.path(), duringSignIn: true)
                 // the sign-in's contents are never recorded (they hold the secret or a
-                // token), so the activity log gets the refusal's status and the server's
-                // words (redacted, without the secret) here: an app can show a plain
-                // sentence while the log keeps the detail (1.16.0)
-                await recorder.note("POST", tokenURL.path(), note: error.description, category: "Sign-in", isWarning: true)
+                // token), so for a refusal of the credentials, which apps show as a
+                // plain sentence, the activity log gets the status and the server's
+                // words here (redacted, without the secret) (1.16.0)
+                if response.statusCode == 400 || response.statusCode == 401 {
+                    await recorder.note("POST", tokenURL.path(), note: JamfPlatform.APIError(error).technicalDetail,
+                                        category: "Sign-in", isWarning: true)
+                }
                 throw error
             }
             let (value, lifetime) = try Self.parse(data, now: issuedAt)

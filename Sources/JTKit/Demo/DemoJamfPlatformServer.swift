@@ -113,7 +113,7 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
     private let failDeployments: Bool
     /// The environment the server answers for: its ID and organization name.
     private let environmentID: String
-    private let organization: String?
+    private let organizationName: String?
 
     public var createCount: Int { state.withLock { $0.createCountValue } }
     public var deployCount: Int { state.withLock { $0.deployCountValue } }
@@ -137,7 +137,7 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
     ///   - pollsToSucceed: reads of a deploying Blueprint before it reports success.
     ///   - failDeployments: deployments end as failed instead.
     ///   - jamfPro: the Jamf Pro behind the gateway (`/pro/…`, `/proclassic/…`); none by default.
-    ///   - environmentID, organization: the environment it lists; Contoso’s by default (1.16.0).
+    ///   - environmentID, organizationName: the environment it lists; Contoso’s by default (1.16.0).
     public init(
         groups: [JamfPlatform.DeviceGroup]? = nil,
         blueprints: [LosslessJSON.Object]? = nil,
@@ -146,12 +146,12 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
         failDeployments: Bool = false,
         jamfPro: DemoJamfProObjects? = nil,
         environmentID: String = DemoSamples.platformEnvironmentID,
-        organization: String? = nil
+        organizationName: String? = nil
     ) {
         self.scenario = scenario
         self.jamfPro = jamfPro
         self.environmentID = environmentID
-        self.organization = organization
+        self.organizationName = organizationName
         var state = State(groups: scenario == .jamfSchool ? [] : (groups ?? DemoSamples.platformGroups))
         self.pollsToSucceed = pollsToSucceed
         self.failDeployments = failDeployments
@@ -274,7 +274,7 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
             if method == "GET", parts == ["organization", "v1", "environments"] {
                 return .json(200, .object(LosslessJSON.Object(["results": .array([.object(LosslessJSON.Object([
                     "id": .string(environmentID),
-                    "name": .string(organization
+                    "name": .string(organizationName
                         ?? (scenario == .jamfSchool ? DemoSamples.schoolOrganization : DemoSamples.organization)),
                 ]))])])))
             }

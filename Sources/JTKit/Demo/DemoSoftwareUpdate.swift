@@ -91,7 +91,7 @@ public enum DemoSoftwareUpdate {
         /// Why it installs (`softwareupdate.install-reason`): `declaration`, `install-tonight`, …
         public let installReason: String
         /// The start of its serial number: `ZZDEMOU` for Contoso, `ZZDEMOE` for Contoso Europe (1.16.0).
-        public let serialPrefix: String
+        let serialPrefix: String
 
         /// When Jamf Pro last heard from it, in days.
         public var contactDaysAgo: Double { contactOverride ?? Double(lastContactDaysAgo) + 0.1 }

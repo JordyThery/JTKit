@@ -321,7 +321,7 @@ extension Connection {
         name: "\(DemoSamples.europeOrganization) (Demo)",
         service: .jamfPlatform,
         region: .eu,
-        environmentID: DemoSamples.europeEnvironmentID,
+        environmentID: DemoSamples.europePlatformEnvironmentID,
         hostOverride: DemoSamples.europePlatformHost,
         clientID: "contoso-europe-demo-client"
     )
@@ -379,8 +379,8 @@ nonisolated final class DemoServices: Sendable {
         platform = DemoJamfPlatformServer(scenario: scenario == .jamfSchool ? .jamfSchool : nil,
                                           jamfPro: .contosoPlatform())
         platformEurope = DemoJamfPlatformServer(groups: DemoSamples.europePlatformGroups, blueprints: [],
-                                                environmentID: DemoSamples.europeEnvironmentID,
-                                                organization: DemoSamples.europeOrganization)
+                                                environmentID: DemoSamples.europePlatformEnvironmentID,
+                                                organizationName: DemoSamples.europeOrganization)
         jamfPro = DemoJamfProServer(scenario: scenario)
         jamfProSource = DemoJamfProServer(objects: .contosoSource())
         jamfProDestination = DemoJamfProServer(objects: .contosoDestination(scenario: scenario))

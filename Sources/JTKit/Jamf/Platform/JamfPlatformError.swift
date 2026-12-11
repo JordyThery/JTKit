@@ -280,11 +280,12 @@ extension JamfPlatform {
         /// The message: the error, the app’s hints (its own, then `extraHints`),
         /// then the standard ones, each shown once.
         ///
-        /// A refused sign-in (400 or 401) reads as one plain sentence (1.16.0),
-        /// “Sign-in failed: the client ID or secret isn’t accepted.” (“the
-        /// username or password” for a Jamf Pro user account), without the
-        /// HTTP status or the server’s words; `technicalMessage` keeps them
-        /// for the activity log and bug reports.
+        /// A sign-in refused for its credentials (401, or 400 with an OAuth
+        /// credentials error) reads as one plain sentence (1.16.0), “Sign-in
+        /// failed: the client ID or secret isn’t accepted.” (“the username or
+        /// password” for a Jamf Pro user account), without the HTTP status or
+        /// the server’s words; `technicalMessage` keeps them for the activity
+        /// log and bug reports.
         public func message(appHints extraHints: [String] = []) -> String {
             message(appHints: extraHints, plain: true)
         }
@@ -297,21 +298,31 @@ extension JamfPlatform {
             message(appHints: extraHints, plain: false)
         }
 
-        /// The sentence for a sign-in refused with 400 or 401: the credentials
-        /// weren’t accepted (1.16.0).
-        public var plainSignInFailure: String? {
-            guard case let .signIn(status, _, _) = kind, status == 400 || status == 401 else { return nil }
+        /// The plain sentence for a sign-in refused for its credentials: a 401,
+        /// or a 400 whose OAuth error says the client or grant isn’t accepted.
+        /// Any other 400 (a bad request, a scope) keeps the server’s words.
+        var plainSignInFailure: String? {
+            guard case let .signIn(status, body, _) = kind else { return nil }
+            let codes = Set((body?.errors ?? []).compactMap { $0.code?.lowercased() })
+            guard status == 401 || (status == 400 && !codes.isDisjoint(with: Self.credentialErrors)) else { return nil }
             return server == .jamfPro && signIn == .usernamePassword
                 ? Self.signInFailedUserAccount
                 : Self.signInFailedAPIClient
         }
 
-        /// “Sign-in failed: the client ID or secret isn’t accepted.”
-        public static let signInFailedAPIClient = "Sign-in failed: the client ID or secret isn’t accepted."
-        /// “Sign-in failed: the username or password isn’t accepted.”
-        public static let signInFailedUserAccount = "Sign-in failed: the username or password isn’t accepted."
+        /// OAuth’s error codes for credentials that aren’t accepted (RFC 6749, 5.2).
+        static let credentialErrors: Set<String> = ["invalid_client", "unauthorized_client", "invalid_grant"]
+        static let signInFailedAPIClient = "Sign-in failed: the client ID or secret isn’t accepted."
+        static let signInFailedUserAccount = "Sign-in failed: the username or password isn’t accepted."
 
-        private func message(appHints extraHints: [String], plain: Bool) -> String {
+        /// The error’s own lines without any hint: the status line, the
+        /// server’s error lines and the Trace ID. For the activity log’s note
+        /// on a refused sign-in.
+        var technicalDetail: String {
+            Redaction.text(message(appHints: [], plain: false, hints: false))
+        }
+
+        private func message(appHints extraHints: [String], plain: Bool, hints: Bool = true) -> String {
             var lines: [String]
             switch kind {
             case let .refused(method, path):
@@ -340,7 +351,7 @@ extension JamfPlatform {
                     "Find the Environment ID in Jamf Account (account.jamf.com): open this API integration’s details, copy the Environment ID shown there and paste it into the field.",
                 ]
             }
-            for hint in appHints + extraHints + standardHints where !lines.contains(hint) {
+            for hint in appHints + extraHints + standardHints where hints && !lines.contains(hint) {
                 lines.append(hint)
             }
             return Redaction.text(lines.joined(separator: "\n"))

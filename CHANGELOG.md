@@ -17,13 +17,13 @@ differently (see Changed). Demo Mode’s Contoso answers exactly as in 1.15.1.
   Blueprint for 27.0.2, and a Mac Blueprint named “Contoso – Mac Update” like Contoso’s, with minor updates 14 days
   after release. `DemoSoftwareUpdateServer(now:organization:)` serves either.
 - `DemoContentCaching.Organization` (`.contoso`, `.contosoEurope`) and `pastSweeps(of:now:)`: Contoso Europe’s caching
-  Blueprint, one cache that is OK, a Mac in scope without a cache, and a cache without a caching Blueprint, in Lyon
-  Office and Berlin Office.
+  Blueprint, one cache that is OK, an offline Mac in scope that hasn’t received it, and a cache without a caching
+  Blueprint, all in Lyon Office (Berlin Office has no cache).
 - **A “can’t be reached” switch:** `DemoJamfPlatformServer.isUnreachable`, which an app can flip while it runs. While
   on, every request to that server, the sign-in included, fails without an answer (“A server with the specified
   hostname could not be found.”, not retried); other demo servers carry on. `DemoResponse.unreachable` and
   `DemoResponse.failure` let any demo server answer that way. `DemoJamfPlatformServer.init` takes `environmentID:`
-  and `organization:` for the environment it lists.
+  and `organizationName:` for the environment it lists.
 - `ConnectionRole.active(selection:all:demo:)`: the single role with “All” (an `AllConnectionsChoice`). The picker keeps
   its VoiceOver name, “Connection: …”, instead of “Active connection: …” for a role built by hand.
 - `MDMCommand.privileges(for:)`: every Jamf Pro privilege a command needs, its own first (`privilege(for:)`, which
@@ -31,16 +31,18 @@ differently (see Changed). Demo Mode’s Contoso answers exactly as in 1.15.1.
   MDM command information in Jamf Pro API”; Clear Passcode also “Read Mobile Devices”; Blank Push also “Send
   Declarative Management Command”. `JamfPlatform.Client.localAdminRotationTimePrivileges` lists the two of the LAPS
   settings read.
-- `JamfPlatform.APIError.technicalMessage(appHints:)`, `plainSignInFailure`, `signInFailedAPIClient` and
-  `signInFailedUserAccount`.
+- `JamfPlatform.APIError.technicalMessage(appHints:)`: the text `message(appHints:)` gave in 1.15.
 
 ### Changed
 - **A refused sign-in reads as one plain sentence.** `JamfPlatform.APIError.message()` (and `localizedDescription`)
-  for a sign-in refused with 400 or 401 is now “Sign-in failed: the client ID or secret isn’t accepted.” (“the username
+  for a sign-in refused for its credentials (401, or 400 with OAuth’s `invalid_client`, `unauthorized_client` or
+  `invalid_grant`) is now “Sign-in failed: the client ID or secret isn’t accepted.” (“the username
   or password” for a Jamf Pro user account), then the hints, instead of “Sign-in failed: HTTP 401 Unauthorized” and the
   server’s error lines. The technical text stays: `technicalMessage()` and `report` give it as before, and the token
-  provider writes it to the activity log as a warning on the sign-in (the sign-in’s own contents are never recorded).
-  Other sign-in failures (a server error) and the Apple, Microsoft and plain `HTTPError` texts are unchanged.
+  provider writes the status, the server’s error lines and the Trace ID to the activity log, as one warning on the
+  refused sign-in (the sign-in’s own contents are never recorded). Other sign-in failures (another 400, a server
+  error) and the Apple, Microsoft and plain `HTTPError` texts are unchanged. A test that checks a refused sign-in’s
+  “HTTP 401” or the server’s words should check `technicalMessage()` instead.
 - Redeploy Jamf Framework takes its two privileges from `privileges(for:)`; a refusal names the same two as in 1.15.1.
 
 ## 1.15.1 (2026-12-03)

@@ -55,14 +55,14 @@ public enum DemoContentCaching {
             oddSite: ("1", "Amsterdam Studio"), evenSite: ("2", "Rotterdam Studio"))
 
         /// Contoso Europe’s: Office Mac 01 caches (OK, macOS 27), Office Mac
-        /// 03 is in the caching Blueprint’s scope without a cache, and Office
-        /// Mac 04 caches without a caching Blueprint. Odd numbers in Lyon
-        /// Office, even ones in Berlin Office (no cache).
+        /// 04 (offline) is in the caching Blueprint’s scope and hasn’t received
+        /// it, and Office Mac 03 caches without a caching Blueprint. Odd numbers
+        /// in Lyon Office, even ones in Berlin Office (no cache).
         public static let contosoEurope = Organization(
             blueprintID: DemoSamples.uuid(0xb513), groupID: "613", platformGroupID: DemoSamples.uuid(0xd713),
             groupName: "Office Cache Macs", blueprintName: "Contoso Europe – Content Caches",
             blueprintDescription: "Content caches for the offices",
-            configured: [401, 403], caches: [401, 404], resetCache: nil, resetDaysAgo: 0,
+            configured: [401, 404], caches: [401, 403], resetCache: nil, resetDaysAgo: 0,
             oddSite: ("11", "Lyon Office"), evenSite: ("12", "Berlin Office"))
 
         /// Odd numbers in one site, even ones in the other.
@@ -213,7 +213,7 @@ public enum DemoContentCaching {
                 "cacheDetails": [category("Mac Software", 4 * g, 7)],
             ]) { $1 }
         default:
-            // Studio Mac 07 (and Contoso Europe’s Office Mac 04), no caching
+            // Studio Mac 07 (and Contoso Europe’s Office Mac 03), no caching
             // Blueprint: no limit, some personal content
             section.merge([
                 "cacheBytesUsed": 22 * g, "actualCacheBytesUsed": 22 * g, "personalCacheBytesUsed": 3 * g,
@@ -254,7 +254,7 @@ public enum DemoContentCaching {
         case 209: perDay = (2 * g, g)
         // Contoso Europe
         case 401: perDay = (3 * g, g)
-        case 404: perDay = (g, g / 2)
+        case 403: perDay = (g, g / 2)
         default: return nil
         }
         if number == organization.resetCache, daysAgo < organization.resetDaysAgo {
@@ -380,7 +380,7 @@ public enum DemoContentCaching {
                     countersSince: now.addingTimeInterval(-figures.sinceDaysAgo * 86_400), serverGuid: guid(number),
                     served: figures.served, fromOrigin: figures.fromOrigin,
                     used: [201: 61 * gigabyte, 205: 94 * gigabyte, 207: 4 * gigabyte, 209: 22 * gigabyte,
-                           401: 35 * gigabyte, 404: 22 * gigabyte][number],
+                           401: 35 * gigabyte, 403: 22 * gigabyte][number],
                     pressurePercent: number == 205 ? 60 + daysAgo : number == 401 ? 5 : 8, health: health)
             }
         }
