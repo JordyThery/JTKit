@@ -78,6 +78,8 @@ public nonisolated enum DemoWorld {
 
     public static let jamfProServerID = DemoSamples.uuid(0xa501)
     static let intuneServerID = DemoSamples.uuid(0xa502)
+    /// Contoso’s built-in device management (1.17.0, opt-in).
+    public static let builtInServerID = DemoSamples.uuid(0xa503)
     static let jamfSchoolServerID = DemoSamples.uuid(0xa511)
 
     /// The MDM servers of an organization: (ID, name).
@@ -103,6 +105,28 @@ public nonisolated enum DemoWorld {
         let serial = serial.uppercased()
         return devices.first { $0.serial == serial }
     }
+
+    /// Contoso’s devices in Apple Business’s built-in device management
+    /// (43–46, 1.17.0): a Mac, a supervised iPad, a supervised iPhone in Lost
+    /// Mode and a Mac that never answers. Not in `devices`: only an app that
+    /// calls `DemoAppleBusinessServer.addBuiltInDeviceManagement()` sees them.
+    public static let builtInDevices: [Device] = {
+        let families: [(Family, String, String, String)] = [
+            (.mac, "MacBook Air (13-inch, M3, 2024)", "Mac15,12", "MacBook Air"),
+            (.iPad, "iPad Air 11-inch (M2)", "iPad14,8", "iPad Air"),
+            (.iPhone, "iPhone 16", "iPhone17,3", "iPhone"),
+            (.mac, "Mac mini (2024)", "Mac16,10", "Mac mini"),
+        ]
+        return families.enumerated().map { index, item in
+            let number = devices.count + index + 1
+            let first = ["Pia", "Ravi", "Sofie", "Tomas"][index]
+            return Device(number: number, serial: serial(number, item.0), family: item.0, model: item.1,
+                          modelIdentifier: item.2, name: "\(first)’s \(item.3)", user: "\(first) Sample",
+                          osVersion: "27.0.1", organization: .contoso, appleServerID: builtInServerID, managedBy: nil,
+                          lastContactDaysAgo: 0, appleCareDaysLeft: 600, releasedDaysAgo: nil, orderNumber: "DEMO-1005",
+                          assetTag: String(format: "CT-%04d", 1000 + number))
+        }
+    }()
 
     public static func devices(in organization: Organization) -> [Device] {
         devices.filter { $0.organization == organization }

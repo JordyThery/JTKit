@@ -30,6 +30,8 @@ public nonisolated final class DemoJamfProServer: DemoServer, @unchecked Sendabl
         var assetTag: String
         var siteID: String
         var managed = true
+        /// 1.17.0: Lost Mode, from the Lost Mode commands or `setLostMode`.
+        var lostMode = false
     }
 
     public static let sites = [("1", "Contoso HQ"), ("2", "Contoso Field Office")]
@@ -84,6 +86,24 @@ public nonisolated final class DemoJamfProServer: DemoServer, @unchecked Sendabl
     /// A device’s current asset tag, or nil once deleted.
     public func assetTag(serial: String) -> String? {
         lock.withLock { records.values.first { $0.device.serial == serial.uppercased() }?.assetTag }
+    }
+
+    /// Whether an iPhone or iPad is in Lost Mode now; nil for a Mac or a
+    /// device Jamf Pro doesn’t hold (1.17.0).
+    public func isInLostMode(serial: String) -> Bool? {
+        lock.withLock {
+            records.values.first { $0.device.serial == serial.uppercased() && !$0.device.isComputer }?.lostMode
+        }
+    }
+
+    /// Puts an iPhone or iPad in Lost Mode or takes it out, as if a command
+    /// had (1.17.0). Every device starts out of Lost Mode.
+    public func setLostMode(_ isOn: Bool, serial: String) {
+        lock.withLock {
+            guard let number = records.first(where: { $0.value.device.serial == serial.uppercased() })?.key,
+                  records[number]?.device.isComputer == false else { return }
+            records[number]?.lostMode = isOn
+        }
     }
 
     /// Whether Jamf Pro still holds the device and manages it.
@@ -282,8 +302,15 @@ public nonisolated final class DemoJamfProServer: DemoServer, @unchecked Sendabl
         case ("POST", let p) where p.count == 5 && p[0] == "mobiledevicecommands" && p[1] == "command" && p[3] == "id":
             guard mobile(p[4]) != nil else { return Self.notFound() }
             if scenario == .missingPermission { return Self.forbidden() }
+            if p[2] == "EnableLostMode" {
+                // Jamf Pro takes Enable Lost Mode only with its message, in the XML form
+                return Self.classicError(400, "Enable Lost Mode needs a message or a phone number. (demo mode)")
+            }
             commandsValue.append((p[2], [p[4]]))
+            if p[2] == "DisableLostMode", let number = mobile(p[4]) { records[number]?.lostMode = false }
             return DemoJSON.response(201, ["mobile_device_command": ["command": p[2]]])
+        case ("POST", ["mobiledevicecommands", "command"]):
+            return xmlCommand(request.body)
         default:
             return Self.notFound()
         }
@@ -368,8 +395,9 @@ public nonisolated final class DemoJamfProServer: DemoServer, @unchecked Sendabl
             "hardware": ["serialNumber": device.serial, "model": device.model, "modelIdentifier": device.modelIdentifier],
             "userAndLocation": ["username": device.username, "realName": device.user, "emailAddress": device.email,
                                 "departmentId": device.number <= 19 ? "3" : "4", "buildingId": "2", "room": ""],
+            // Lost Mode’s state only: never its message or a location
             "security": ["passcodePresent": true, "passcodeCompliant": true, "passcodeCompliantWithProfile": true,
-                         "hardwareEncryption": 3, "lockdownModeEnabled": false],
+                         "hardwareEncryption": 3, "lockdownModeEnabled": false, "lostModeEnabled": record.lostMode],
         ]
     }
 
@@ -480,6 +508,40 @@ public nonisolated final class DemoJamfProServer: DemoServer, @unchecked Sendabl
 
     private func computer(_ id: String) -> Int? {
         Int(id).flatMap { records[$0]?.device.isComputer == true ? $0 : nil }
+    }
+
+    /// The Classic API’s XML command (1.17.0: Enable Lost Mode with its
+    /// message, phone number and footnote).
+    private func xmlCommand(_ body: Data) -> DemoResponse {
+        let xml = String(decoding: body, as: UTF8.self)
+        func values(_ element: String) -> [String] {
+            xml.components(separatedBy: "<\(element)>").dropFirst()
+                .compactMap { $0.components(separatedBy: "</\(element)>").first }
+        }
+        guard let command = values("command").first else {
+            return Self.classicError(400, "The command can’t be read. (demo mode)")
+        }
+        guard command == "EnableLostMode" else {
+            return Self.classicError(400, "Demo mode sends only Enable Lost Mode in this form.")
+        }
+        let message = values("lost_mode_message").first?.trimmingCharacters(in: .whitespaces) ?? ""
+        let phone = values("lost_mode_phone").first?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard !message.isEmpty || !phone.isEmpty else {
+            return Self.classicError(400, "Enable Lost Mode needs a message or a phone number. (demo mode)")
+        }
+        let ids = values("id")
+        let numbers = ids.compactMap(mobile)
+        guard !ids.isEmpty, numbers.count == ids.count else { return Self.notFound() }
+        if scenario == .missingPermission { return Self.forbidden() }
+        for number in numbers { records[number]?.lostMode = true }
+        commandsValue.append((command, ids))
+        return DemoResponse(status: 201, headers: ["Content-Type": "application/xml"],
+                            body: Data("<mobile_device_command><id>\(commandsValue.count)</id></mobile_device_command>".utf8))
+    }
+
+    private static func classicError(_ status: Int, _ text: String) -> DemoResponse {
+        DemoResponse(status: status, headers: ["Content-Type": "text/html"],
+                     body: Data("<html><body><p>Error</p><p>\(text)</p></body></html>".utf8))
     }
 
     private func mobile(_ id: String) -> Int? {
