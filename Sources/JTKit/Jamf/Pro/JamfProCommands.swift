@@ -97,9 +97,20 @@ extension JamfPlatform.Client {
         switch command {
         case .enableLostMode, .disableLostMode, .playLostModeSound:
             for target in receiving {
-                try await run.each(target) {
-                    try await lostMode(command, target, parameters: parameters)
-                    return .sent
+                // whether the request left the Mac, when it is canceled
+                let dispatch = RequestDispatch(matching: Self.isLostModeSend)
+                do {
+                    try await run.each(target) {
+                        try await RequestDispatch.$current.withValue(dispatch) {
+                            try await lostMode(command, target, parameters: parameters)
+                        }
+                        return .sent
+                    }
+                } catch is CancellationError {
+                    // canceled in flight: Jamf Pro may have queued it, so it
+                    // is never reported as not sent
+                    if dispatch.inFlight { run.set(target, .failed(MDMCommand.jamfProUnconfirmedMessage)) }
+                    throw CancellationError()
                 }
             }
         case .deleteRecord:
@@ -202,6 +213,11 @@ extension JamfPlatform.Client {
                                            accept: "application/xml"),
                                privileges: privileges)
         }
+    }
+
+    /// A Lost Mode command being sent (`mobiledevicecommands/command`).
+    static func isLostModeSend(_ request: URLRequest) -> Bool {
+        request.httpMethod == "POST" && (request.url?.path ?? "").contains("/mobiledevicecommands/command")
     }
 
     /// The Classic API’s `mobile_device_command` for Enable Lost Mode: a

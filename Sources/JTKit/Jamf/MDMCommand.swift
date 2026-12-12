@@ -656,6 +656,10 @@ extension MDMCommand {
         /// The organization or connection it is for (1.17.0); nil when not
         /// tied to one.
         public private(set) var destination: Destination?
+        /// Every approval this confirmation gives carries this one identity
+        /// (1.17.0), so answering it twice can’t send twice: the second
+        /// approval is refused as already used.
+        let approvalID = UUID()
 
         public static let pinLength = 6
 
@@ -762,7 +766,7 @@ extension MDMCommand {
             }
             let kept = command.flatMap { command in product.map { parameters.kept(for: command, on: $0) } } ?? Parameters()
             return Approval(command: command, product: product, deviceCount: deviceCount, pin: asksPINTwice ? pin : nil,
-                            destination: destination, parameters: kept)
+                            destination: destination, parameters: kept, id: approvalID)
         }
 
         /// A confirmation that was answered, from `approve(...)`. The PIN in
@@ -778,18 +782,19 @@ extension MDMCommand {
             public let destination: Destination?
             /// What the device shows (1.17.0); never printed.
             let parameters: Parameters
-            /// Tells this answer apart from every other, so it is used once.
+            /// The confirmation’s identity: an approval is used once, and so
+            /// is every other approval of the same confirmation.
             let id: UUID
 
             fileprivate init(command: MDMCommand?, product: Product?, deviceCount: Int, pin: String?,
-                             destination: Destination? = nil, parameters: Parameters = Parameters()) {
+                             destination: Destination? = nil, parameters: Parameters = Parameters(), id: UUID) {
                 self.command = command
                 self.product = product
                 self.deviceCount = deviceCount
                 self.pin = pin
                 self.destination = destination
                 self.parameters = parameters
-                id = UUID()
+                self.id = id
             }
 
             public var description: String {
@@ -892,6 +897,10 @@ extension MDMCommand {
 
     /// "Apple Business didn’t confirm the command. It may have been sent: …"
     public static let unconfirmedMessage = "Apple Business didn’t confirm the command. It may have been sent: check the device in Apple Business before sending it again."
+
+    /// A Jamf Pro Lost Mode command canceled while its request was on its
+    /// way (1.17.0): reported as a failure with this text, never as not sent.
+    public static let jamfProUnconfirmedMessage = "Jamf Pro didn’t confirm the command. It may have been sent: check the device in Jamf Pro before sending it again."
 
     public struct DeviceOutcome: Sendable, Hashable {
         public var target: Target

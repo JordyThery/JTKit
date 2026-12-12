@@ -205,14 +205,25 @@ extension ABM {
                                 createdDateTime: text(attributes["createdDateTime"]), summary: summary, devices: devices)
     }
 
+    /// Connection failures that mean the request never reached the server.
+    static let notReachedCodes: Set<URLError.Code> = [
+        .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+    ]
+
     /// What a refused or unanswered send means for its devices.
-    static func commandOutcome(for error: any Error) -> MDMCommand.Outcome {
+    ///
+    /// - Parameter dispatched: the command’s request was handed to the
+    ///   network. When it wasn’t (e.g. the sign-in failed), nothing was sent.
+    static func commandOutcome(for error: any Error, dispatched: Bool = true) -> MDMCommand.Outcome {
+        guard dispatched else { return .failed(notSentLine(error)) }
         guard let error = error as? ABM.APIError else { return .failed(error.localizedDescription) }
         switch error.kind {
         case .status(403, _, _, _):
             return .failed(commandForbiddenMessage)
         case let .status(status, _, _, _) where (500..<600).contains(status):
             return .unconfirmed
+        case let .transport(_, _, code, _) where notReachedCodes.contains(code):
+            return .failed(notSentLine(error))
         case .transport:
             return .unconfirmed
         case let .status(status, errors, _, _) where [400, 404, 409, 422].contains(status):
@@ -222,6 +233,17 @@ extension ABM {
         default:
             return .failed(error.message())
         }
+    }
+
+    /// "… Nothing was sent." after the error’s own text.
+    static func notSentLine(_ error: any Error) -> String {
+        let text = (error as? ABM.APIError)?.message() ?? error.localizedDescription
+        return text.hasSuffix("Nothing was sent.") ? text : "\(text) Nothing was sent."
+    }
+
+    /// Whether a request is a command execution being sent.
+    static func isCommandSend(_ request: URLRequest) -> Bool {
+        request.httpMethod == "POST" && (request.url?.path ?? "").hasSuffix("/v1/mdmCommandExecutions")
     }
 }
 
@@ -258,8 +280,8 @@ extension ABM.Client {
         guard let commandType = ABM.commandType(command) else {
             throw MDMCommand.Refusal("\(command.title) isn’t available through Apple Business. Nothing was sent.")
         }
-        // a demo organization (no rate limit) is answered inside the app
-        if commandsUnderTests.refuses && rateLimit != nil {
+        // a demo organization is answered inside the app
+        if commandsUnderTests.refuses && !isDemoOrganization {
             commandsUnderTests.log?.record("Apple Business \(command.title): POST \(service.host)/v1/mdmCommandExecutions")
             throw TestRun.Refusal(TestRun.CommandPolicy.refusal)
         }
@@ -297,10 +319,14 @@ extension ABM.Client {
                 for serial in group { setAll(serial, .skipped(.stopped)) }
                 continue
             }
+            // whether the request left the Mac, when it ends without an answer
+            let dispatch = RequestDispatch(matching: ABM.isCommandSend)
             do {
                 let body = try Self.commandBody(type: commandType, serials: group, command: command, parameters: parameters)
-                let response = try await send(HTTPRequest(method: "POST", path: "v1/mdmCommandExecutions", body: body,
-                                                          recordsBodies: true))
+                let response = try await RequestDispatch.$current.withValue(dispatch) {
+                    try await send(HTTPRequest(method: "POST", path: "v1/mdmCommandExecutions", body: body,
+                                               recordsBodies: true))
+                }
                 guard let execution = ABM.commandExecution(from: response.data) else {
                     // accepted, but no execution to follow
                     for serial in group { setAll(serial, .sent) }
@@ -315,11 +341,14 @@ extension ABM.Client {
                            ? .rejected(execution.error) : .sent)
                 }
             } catch is CancellationError {
-                // stopped while waiting for Apple’s limit: this group isn’t sent
                 stoppedBeforeSending = true
-                for serial in group { setAll(serial, .skipped(.stopped)) }
+                // canceled once the request was on its way: Apple may have
+                // carried it out. Otherwise (waiting for Apple’s limit) this
+                // group isn’t sent.
+                let outcome: MDMCommand.Outcome = dispatch.inFlight ? .unconfirmed : .skipped(.stopped)
+                for serial in group { setAll(serial, outcome) }
             } catch {
-                let outcome = ABM.commandOutcome(for: error)
+                let outcome = ABM.commandOutcome(for: error, dispatched: dispatch.started)
                 for serial in group { setAll(serial, outcome) }
             }
         }

@@ -38,6 +38,11 @@ extension ABM {
         /// Records every attempt.
         public var recorder: RequestRecorder { http.recorder }
 
+        /// A demo organization’s client: its session is a demo network’s, so
+        /// nothing it sends leaves the app. Only then are commands exempt from
+        /// the refusal under tests; a missing `rateLimit` doesn’t count.
+        var isDemoOrganization: Bool { DemoBoundary.isDemoSession(http.recorder.session) }
+
         /// - Parameters:
         ///   - tokens: usually `ABM.TokenProvider`.
         ///   - recorder: usually `ABM.recorder(_:session:log:connection:)`.
@@ -47,9 +52,9 @@ extension ABM {
         ///   - sleep, random, now: injectable for tests; the activity watch
         ///     uses them too.
         ///   - commandsUnderTests: under tests, device commands are refused
-        ///     before anything is sent (1.17.0), unless the client is a demo
-        ///     organization’s (no `rateLimit`). Unit tests on a mock server
-        ///     pass `.allowed`.
+        ///     before anything is sent (1.17.0), unless the client sends on a
+        ///     demo network’s session. Unit tests on a mock server pass
+        ///     `.allowed`.
         public init(
             service: Service,
             tokens: any BearerTokenSource,

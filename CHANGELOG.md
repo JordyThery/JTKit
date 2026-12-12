@@ -12,7 +12,9 @@ unchanged. Demo Mode answers exactly as in 1.16.0 unless an app opts in.
   2 seconds). `checkAgain(_:)` reads the status of an earlier send once more; `commandExecution(id:)` reads one
   execution (`ABM.CommandExecution`, with `StatusSummary` and `DeviceStatus`). A send is never repeated after a server
   error or a dropped connection: those devices are `.unconfirmed` (“Apple Business didn’t confirm the command. It may
-  have been sent: check the device in Apple Business before sending it again.”). A 429 is retried. A 403 names the
+  have been sent: check the device in Apple Business before sending it again.”), and so are devices whose send was
+  canceled after its request left the Mac. A failure before it left (the sign-in, no network, a host that can’t be
+  found or reached) reads as not sent, ending in “Nothing was sent.” A 429 is retried. A 403 names the
   permission “View and manage devices using built-in device management”; a 400, 404, 409 or 422 shows Apple’s detail.
   A device that answers Apple’s error 12078 reads “The device is in Lost Mode. Disable Lost Mode first.” Apple School
   Manager has no device commands. `ABM.commandType(_:)` maps a command to Apple’s type; Set Recovery Lock, Set
@@ -31,7 +33,8 @@ unchanged. Demo Mode answers exactly as in 1.16.0 unless an app opts in.
 - **Approvals bound to their destination:** `MDMCommand.Destination`, `Confirmation(…destination:)`,
   `Approval.destination`, `ABM.Client.commandDestination`, `JamfPlatform.Client.commandDestination` and
   `JamfPro.Client.commandDestination` (all `nonisolated`, so a caller on the main actor reads them without waiting). For Apple
-  Business and Lost Mode the approval must name the organization or connection it is sent to, and is used once.
+  Business and Lost Mode the approval must name the organization or connection it is sent to, and is used once:
+  every approval of one confirmation carries the confirmation’s identity, so answering it twice sends once.
   Approvals made without a destination keep working for Jamf Pro’s other commands.
 - New outcomes: `.acknowledged`, `.waitingForDevice`, `.rejected(String?)`, `.unconfirmed` and `.reported(String)`, with
   `Outcome.line` and `reachedDevice`; `Result.executions` and `Result.statusSummary`. `Result.watchWasStopped`: the
@@ -39,7 +42,9 @@ unchanged. Demo Mode answers exactly as in 1.16.0 unless an app opts in.
 - `ABM.ManagedDeviceDetail.isSupervised`, `isInLostMode` and `isLocked`.
 - `TestRun.CommandPolicy` and the `commandsUnderTests:` parameter of `ABM.Client`’s initializers: under tests, an Apple
   Business command is refused before anything is sent (`.refusedUnderTests(log:)`, the default), unless a unit test on
-  a mock server passes `.allowed`. Demo organizations are never refused.
+  a mock server passes `.allowed`. Only a client on a demo network’s session is exempt (a missing rate limit isn’t).
+- A Jamf Pro Lost Mode command canceled after its request left the Mac reads as a failure with
+  `MDMCommand.jamfProUnconfirmedMessage` (“may have been sent”), never as not sent.
 - JTKitLiveCheck refuses every `mdmCommandExecutions` request (“Apple Business device commands are never run”) and
   every Lost Mode command (“Lost Mode is never sent in a live check”), also to listed test devices.
 - Demo Mode, opt-in: `DemoAppleBusinessServer.addBuiltInDeviceManagement()` adds “Contoso Built-in Management” with

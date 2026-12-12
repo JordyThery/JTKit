@@ -116,10 +116,15 @@ public nonisolated struct RequestRecorder: Sendable {
         }
         let data: Data
         let response: URLResponse
+        let dispatch = RequestDispatch.current
+        dispatch?.began(request)
         do {
             // under the live-check switch: the gateway, never the app’s own session
             (data, response) = try await LiveLaunch.route(session).data(for: request, delegate: delegate)
+            dispatch?.ended(request)
         } catch {
+            // a cancellation leaves the request in flight: it may have arrived
+            if !Self.isCancellation(error) { dispatch?.ended(request) }
             if Self.isCancellation(error) {
                 await record(context, duration: started.elapsedSeconds, cancelled: true)
                 throw CancellationError()
@@ -512,4 +517,42 @@ extension ContinuousClock.Instant {
         let elapsed = ContinuousClock.now - self
         return Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
     }
+}
+
+/// Whether a write left the Mac (1.17.0): what a sender needs to know when a
+/// request ends without an answer. Set as a task-local around the sending
+/// code; the recorder notes each request `matches` accepts when it is handed
+/// to the session, and when it ends with an answer or an error other than a
+/// cancellation. A request canceled in flight stays `inFlight`: the server
+/// may have received it.
+nonisolated final class RequestDispatch: @unchecked Sendable {
+    @TaskLocal static var current: RequestDispatch?
+
+    private let lock = NSLock()
+    private let matches: @Sendable (URLRequest) -> Bool
+    private var startedCount = 0
+    private var openCount = 0
+
+    init(matching matches: @escaping @Sendable (URLRequest) -> Bool) {
+        self.matches = matches
+    }
+
+    /// A matching request was handed to the session at least once.
+    var started: Bool { lock.withLock { startedCount > 0 } }
+    /// A matching request was handed to the session and never ended with an
+    /// answer or an error (canceled in flight).
+    var inFlight: Bool { lock.withLock { openCount > 0 } }
+
+    func began(_ request: URLRequest) {
+        guard matches(request) else { return }
+        lock.withLock { startedCount += 1; openCount += 1 }
+    }
+
+    func ended(_ request: URLRequest) {
+        guard matches(request) else { return }
+        lock.withLock { openCount = max(0, openCount - 1) }
+    }
+
+    /// Starts afresh, for the next group of a command.
+    func reset() { lock.withLock { startedCount = 0; openCount = 0 } }
 }
