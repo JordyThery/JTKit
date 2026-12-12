@@ -66,7 +66,9 @@ public nonisolated enum LiveDecision: Sendable, Equatable {
 ///    allow-list is refused.
 /// 2. Read-only tenants get GET only; besides that only sign-in and sign-out
 ///    at the exact Jamf, Microsoft and Apple token paths. Every Apple
-///    activity (`orgDeviceActivities`) is refused.
+///    activity (`orgDeviceActivities`) is refused, and so is every Apple
+///    Business device command (`mdmCommandExecutions`, 1.17.0), reads of
+///    their status included.
 /// 3. Full and create-and-remove tenants: a create is refused unless the
 ///    object’s name starts with the run’s prefix; an update or delete is
 ///    refused unless the object is in the ledger. MDM commands are refused.
@@ -283,6 +285,12 @@ public nonisolated final class LiveCheckPolicy: @unchecked Sendable {
         let role = entry.role
         if Self.isApple(entry.service) && lowered.contains("orgdeviceactivities") {
             return .refuse("Apple Business or Apple School Manager activities are never run")
+        }
+        if Self.isApple(entry.service) && lowered.contains("mdmcommandexecutions") {
+            return .refuse(Self.appleCommandRefusal)
+        }
+        if request.method != "GET" && request.method != "HEAD" && Self.isLostModeCommand(lowered, body: request.body) {
+            return .refuse(Self.lostModeRefusal)
         }
         if Self.isSecretRead(lowered) || Self.selectsSecret(request.url) {
             return .refuse("Device secrets (FileVault key, Recovery Lock, lock PIN, local admin password, Activation Lock bypass code, unlock token) are never read in a live check")
@@ -816,6 +824,24 @@ public nonisolated final class LiveCheckPolicy: @unchecked Sendable {
         // Graph: any change to a managed device, its actions (POST
         // …/managedDevices/{id}/<action>) and Delete Record (DELETE …/managedDevices/{id}).
         return path.contains("manageddevices")
+    }
+
+    /// The report’s words for a refused Apple Business device command (1.17.0).
+    static let appleCommandRefusal = "Apple Business device commands are never run"
+    /// The report’s words for a refused Lost Mode command (1.17.0).
+    static let lostModeRefusal = "Lost Mode is never sent in a live check"
+
+    /// Enable or Disable Lost Mode or Play Lost Mode Sound, on any product:
+    /// in the path (Jamf Pro’s Classic command by name, Jamf School’s
+    /// `lostmode`, Graph’s actions) or in the body (the Classic command’s
+    /// XML, a `v2/mdm/commands` command type) (1.17.0).
+    static func isLostModeCommand(_ path: String, body: Data) -> Bool {
+        func squeezed(_ text: String) -> String {
+            text.lowercased().filter { $0 != "_" && $0 != "-" && $0 != " " }
+        }
+        if squeezed(path).contains("lostmode") { return true }
+        guard !body.isEmpty, let text = String(data: body.prefix(64 * 1024), encoding: .utf8) else { return false }
+        return squeezed(text).contains("lostmode")
     }
 
     static let jamfSchoolActions: Set<String> = [
