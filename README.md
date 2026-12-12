@@ -60,7 +60,7 @@ Microsoft Entra ID sign-in and Intune managed devices and device actions through
 
 ### Apple Business and Apple School Manager
 
-One client for both: devices, MDM servers, assignments, AppleCare coverage, Activation Lock and activities, paced to 18 requests a minute, below Apple’s limit of about 20 per organization.
+One client for both: devices, MDM servers, assignments, AppleCare coverage, Activation Lock and activities, paced to 18 requests a minute, below Apple’s limit of about 20 per organization. In Apple Business, device commands through its built-in device management (Lock, Wipe, Clear Passcode and Lost Mode), each confirmed for one organization and sent once.
 
 ### Demo Mode
 
@@ -76,7 +76,7 @@ Every request to Jamf, Microsoft Graph and Apple is recorded in an activity log 
 - **A secret is never left in the Keychain without a connection pointing at it.** A connection is deleted only after its secrets are; if the Keychain refuses, the connection stays.
 - **Every request to a service goes through one place.** `RequestRecorder` sends, times, redacts and logs each request to Jamf, Microsoft Graph and Apple, sign-in included; `HTTPClient` adds the shared retry rules on top. The only requests outside it are the update check and download from GitHub, and Microsoft’s own sign-in window.
 - **Demo Mode never reaches a tenant.** Demo clients get a private network that answers only from the servers inside the app, and a request for a demo connection on any other session is refused before it is sent.
-- **The release check’s live tests deny by default.** Every request is checked before it is sent: only tenants on a local allow-list are reached, read-only tenants get reads and sign-in only, plus commands to the devices listed for testing, and elsewhere only test objects are created, changed or deleted. Public data sources the allow-list names get a GET without credentials or cookies, nothing else.
+- **The release check’s live tests deny by default.** Every request is checked before it is sent: only tenants on a local allow-list are reached, read-only tenants get reads and sign-in only, plus commands to the devices listed for testing, and elsewhere only test objects are created, changed or deleted. Public data sources the allow-list names get a GET without credentials or cookies, nothing else. Apple Business device commands and Lost Mode are never sent.
 
 ## Used by
 

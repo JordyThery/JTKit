@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.17.0 (unreleased)
+A minor release. Code that switches over `MDMCommand`, `MDMCommand.Product`, `MDMCommand.Outcome` or
+`MDMCommand.SkipReason` exhaustively needs the new cases (see Added); everything else written for 1.16 compiles
+unchanged. Demo Mode answers exactly as in 1.16.0 unless an app opts in.
+
+### Added
+- **Device commands through Apple Business’s built-in device management** (Apple Business API 2.9):
+  `ABM.Client.send(_:to:approval:)` sends Lock Computer, Wipe Computer, Wipe Device, Clear Passcode and Lost Mode as
+  `mdmCommandExecutions`, in groups of 100 serial numbers, and watches the status for up to 30 seconds (first read after
+  2 seconds). `checkAgain(_:)` reads the status of an earlier send once more; `commandExecution(id:)` reads one
+  execution (`ABM.CommandExecution`, with `StatusSummary` and `DeviceStatus`). A send is never repeated after a server
+  error or a dropped connection: those devices are `.unconfirmed` (“Apple Business didn’t confirm the command. It may
+  have been sent: check the device in Apple Business before sending it again.”). A 429 is retried. A 403 names the
+  permission “View and manage devices using built-in device management”; a 400, 404, 409 or 422 shows Apple’s detail.
+  A device that answers Apple’s error 12078 reads “The device is in Lost Mode. Disable Lost Mode first.” Apple School
+  Manager has no device commands. `ABM.commandType(_:)` maps a command to Apple’s type; Set Recovery Lock, Set
+  Firmware Password and Rotate FileVault Key have none.
+- **Lost Mode:** `MDMCommand.enableLostMode`, `.disableLostMode` and `.playLostModeSound`, for supervised iPhones and
+  iPads in Apple Business and Jamf Pro (Classic `mobiledevicecommands`, directly and through the Platform API gateway;
+  privilege `JamfPro.Privilege.sendMobileDeviceLostModeCommand`). Jamf Pro’s Lost Mode keeps its own defaults for
+  enforcement and sound. Not available in Intune or Jamf School. `JamfPro.MobileDevice.Security.lostModeEnabled` reads
+  the state; the message, phone number, footnote and location are never decoded, and their keys are masked in the log.
+- `MDMCommand.Product.appleBusiness`, `MDMCommand.Target.appleBusiness(serial:kind:supervised:)` and
+  `Target.supervised`: a device known not to be supervised is skipped for Lost Mode (and for Clear Passcode in Apple
+  Business) with `SkipReason.notSupervised`.
+- `MDMCommand.Parameters` (message, phone number, footnote): passed to `Confirmation.problem(…parameters:)` and
+  `approve(…parameters:)`, carried by the approval and never shown in a description. Enable Lost Mode needs a message,
+  a phone number or both.
+- **Approvals bound to their destination:** `MDMCommand.Destination`, `Confirmation(…destination:)`,
+  `Approval.destination`, `ABM.Client.commandDestination` and `JamfPlatform.Client.commandDestination`. For Apple
+  Business and Lost Mode the approval must name the organization or connection it is sent to, and is used once.
+  Approvals made without a destination keep working for Jamf Pro’s other commands.
+- New outcomes: `.acknowledged`, `.waitingForDevice`, `.rejected(String?)`, `.unconfirmed` and `.reported(String)`, with
+  `Outcome.line` and `reachedDevice`; `Result.executions` and `Result.statusSummary`.
+- `ABM.ManagedDeviceDetail.isSupervised`, `isInLostMode` and `isLocked`.
+- `TestRun.CommandPolicy` and the `commandsUnderTests:` parameter of `ABM.Client`’s initializers: under tests, an Apple
+  Business command is refused before anything is sent (`.refusedUnderTests(log:)`, the default), unless a unit test on
+  a mock server passes `.allowed`. Demo organizations are never refused.
+- JTKitLiveCheck refuses every `mdmCommandExecutions` request (“Apple Business device commands are never run”) and
+  every Lost Mode command (“Lost Mode is never sent in a live check”), also to listed test devices.
+- Demo Mode, opt-in: `DemoAppleBusinessServer.addBuiltInDeviceManagement()` adds “Contoso Built-in Management” with
+  `DemoWorld.builtInDevices` (a Mac, a supervised iPad, a supervised iPhone in Lost Mode and Activation Locked, and a
+  Mac that never answers) and answers sends and status reads; commands change these devices until the app quits.
+  `setActivationLock(_:serial:)` sets what Apple reports for one device (nil: no `isLocked`). The demo Jamf Pro reports
+  `lostModeEnabled`, takes the three Lost Mode commands, and has `setLostMode(_:serial:)` and `isInLostMode(serial:)`.
+
+### Changed
+- `ABM.Client.activationLock(serial:)` returns nil when Apple’s answer has no `isLocked`: unknown, no longer “off”.
+
 ## 1.16.0 (2026-12-11)
 A minor release. Code written for 1.15 compiles unchanged; a refused Jamf Platform API or Jamf Pro sign-in reads
 differently (see Changed). Demo Mode’s Contoso answers exactly as in 1.15.1.
