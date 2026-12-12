@@ -97,6 +97,7 @@ extension JamfPro {
         public static let sendMobileDeviceRemovePasscodeCommand: Privilege = "Send Mobile Device Remove Passcode Command"
         public static let sendMobileDeviceRestartDeviceCommand: Privilege = "Send Mobile Device Restart Device Command"
         public static let sendMobileDeviceShutDownCommand: Privilege = "Send Mobile Device Shut Down Command"
+        public static let sendMobileDeviceLostModeCommand: Privilege = "Send Mobile Device Lost Mode Command"
         public static let sendInventoryRequestsToMobileDevices: Privilege = "Send Inventory Requests to Mobile Devices"
         public static let viewMDMCommandInformation: Privilege = "View MDM command information in Jamf Pro API"
         public static let unmanageMobileDevices: Privilege = "Unmanage Mobile Devices"

@@ -12,6 +12,11 @@ import Foundation
 //   success and still name devices it didn’t process.
 // - Clear Passcode: the unlock token is read per device, then sent.
 // - Update Inventory: the Classic API’s mobile device command.
+// - Lost Mode (1.17.0): the Classic API’s mobile device commands
+//   (`mobiledevicecommands`), directly and through the Platform API’s
+//   `/proclassic`. Enable Lost Mode’s message, phone number and footnote go
+//   in an XML body that is never recorded. The device’s location is never
+//   asked for (`DeviceLocation` isn’t sent, and no location field is read).
 //
 // Commands are never repeated after a server error (they are writes); only a
 // 429 is retried, when nothing was done. The requests that carry a PIN or an
@@ -28,6 +33,9 @@ extension JamfPlatform.Client {
     /// - Parameter notifyingUser: Restart Computer only (1.15.0): the Mac’s
     ///   user is asked to restart instead (Apple’s `NotifyUser`, macOS 11.4
     ///   and later). Off by default; ignored by every other command.
+    /// - Lost Mode (1.17.0): the approval must be made with this client’s
+    ///   `commandDestination`, carries Enable Lost Mode’s text, and is used
+    ///   once.
     /// - Returns: what became of the command on each device, in the order given.
     /// - Throws: `MDMCommand.Refusal` when nothing is sent at all (no or
     ///   another approval, not over the Platform API, no PIN, no device with
@@ -36,12 +44,24 @@ extension JamfPlatform.Client {
     public func send(_ command: MDMCommand, to targets: [MDMCommand.Target],
                      approval: MDMCommand.Confirmation.Approval?, notifyingUser: Bool = false) async throws -> MDMCommand.Result {
         let receiving = command.plan(for: targets, on: .jamfPro, overPlatformAPI: server == .platformAPI).receiving
-        try command.check(approval, on: .jamfPro, receiving: receiving.count)
-        return try await sendCommand(command, to: targets, pin: approval?.pin, notifyingUser: notifyingUser && command.canNotifyUser)
+        try command.check(approval, on: .jamfPro, receiving: receiving.count, destination: commandDestination)
+        return try await sendCommand(command, to: targets, pin: approval?.pin, notifyingUser: notifyingUser && command.canNotifyUser,
+                                     parameters: approval?.parameters ?? MDMCommand.Parameters())
+    }
+
+    /// This connection, for a command’s confirmation (1.17.0): an approval
+    /// given for another Jamf Pro or Platform API connection is refused.
+    public var commandDestination: MDMCommand.Destination {
+        let scopeKey = switch scope {
+        case .environment(let id): "environment:\(id.lowercased())"
+        case .legacyTenant(let id): "tenant:\(id.lowercased())"
+        case .organization: "organization"
+        }
+        return MDMCommand.Destination("jamf|\(baseURL.absoluteString.lowercased())|\(scopeKey)")
     }
 
     private func sendCommand(_ command: MDMCommand, to targets: [MDMCommand.Target], pin: String?,
-                             notifyingUser: Bool) async throws -> MDMCommand.Result {
+                             notifyingUser: Bool, parameters: MDMCommand.Parameters) async throws -> MDMCommand.Result {
         let overPlatformAPI = server == .platformAPI
         if overPlatformAPI && !command.worksOverPlatformAPI {
             throw MDMCommand.Refusal(MDMCommand.unavailableOverPlatformAPI(command))
@@ -65,7 +85,7 @@ extension JamfPlatform.Client {
         // "not sent, stopped", never thrown away as a whole.
         do {
             try await sendEach(command, plan.receiving, pin: pin, notifyingUser: notifyingUser,
-                               overPlatformAPI: overPlatformAPI, &run)
+                               overPlatformAPI: overPlatformAPI, parameters: parameters, &run)
         } catch is CancellationError {
             run.stopRemaining()
         }
@@ -73,8 +93,15 @@ extension JamfPlatform.Client {
     }
 
     private func sendEach(_ command: MDMCommand, _ receiving: [MDMCommand.Target], pin: String?, notifyingUser: Bool,
-                          overPlatformAPI: Bool, _ run: inout CommandRun) async throws {
+                          overPlatformAPI: Bool, parameters: MDMCommand.Parameters, _ run: inout CommandRun) async throws {
         switch command {
+        case .enableLostMode, .disableLostMode, .playLostModeSound:
+            for target in receiving {
+                try await run.each(target) {
+                    try await lostMode(command, target, parameters: parameters)
+                    return .sent
+                }
+            }
         case .deleteRecord:
             // not a Jamf Pro command: every device was skipped above
             break
@@ -155,6 +182,62 @@ extension JamfPlatform.Client {
     }
 
     // MARK: Private
+
+    /// One Lost Mode command to one mobile device, through the Classic API.
+    /// Enable Lost Mode leaves Jamf’s `always_enforce_lost_mode` and
+    /// `lost_mode_with_sound` at Jamf’s defaults.
+    private func lostMode(_ command: MDMCommand, _ target: MDMCommand.Target, parameters: MDMCommand.Parameters) async throws {
+        let id = try JamfPro.validatedIdentifier(target.recordID)
+        let privileges = command.privileges(for: .mobileDevice)
+        switch command {
+        case .enableLostMode:
+            let body = try Self.enableLostModeBody(mobileDeviceID: id, parameters: parameters)
+            _ = try await send(HTTPRequest(method: "POST", path: "proclassic/mobiledevicecommands/command", body: body,
+                                           accept: "application/xml", contentType: "application/xml",
+                                           withholdsContents: true),
+                               privileges: privileges)
+        default:
+            let name = command == .disableLostMode ? "DisableLostMode" : "PlayLostModeSound"
+            _ = try await send(HTTPRequest(method: "POST", path: "proclassic/mobiledevicecommands/command/\(name)/id/\(id)",
+                                           accept: "application/xml"),
+                               privileges: privileges)
+        }
+    }
+
+    /// The Classic API’s `mobile_device_command` for Enable Lost Mode: a
+    /// message, a phone number or both (Jamf requires one), and an optional
+    /// footnote, XML-escaped.
+    static func enableLostModeBody(mobileDeviceID id: String, parameters: MDMCommand.Parameters) throws -> Data {
+        let kept = parameters.kept(for: .enableLostMode, on: .jamfPro)
+        guard !kept.message.isEmpty || !kept.phoneNumber.isEmpty else {
+            throw MDMCommand.Refusal("Enter a message, a phone number or both.")
+        }
+        var general = "<command>EnableLostMode</command>"
+        if !kept.message.isEmpty { general += "<lost_mode_message>\(xmlEscaped(kept.message))</lost_mode_message>" }
+        if !kept.phoneNumber.isEmpty { general += "<lost_mode_phone>\(xmlEscaped(kept.phoneNumber))</lost_mode_phone>" }
+        if !kept.footnote.isEmpty { general += "<lost_mode_footnote>\(xmlEscaped(kept.footnote))</lost_mode_footnote>" }
+        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><mobile_device_command><general>\(general)</general>"
+            + "<mobile_devices><mobile_device><id>\(xmlEscaped(id))</id></mobile_device></mobile_devices></mobile_device_command>"
+        return Data(xml.utf8)
+    }
+
+    /// Text as XML element content; control characters XML can’t carry are dropped.
+    static func xmlEscaped(_ text: String) -> String {
+        var out = ""
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "&": out += "&amp;"
+            case "<": out += "&lt;"
+            case ">": out += "&gt;"
+            case "\"": out += "&quot;"
+            case "'": out += "&apos;"
+            case "\n", "\t": out.unicodeScalars.append(scalar)
+            default:
+                if scalar.value >= 0x20 && scalar.value != 0xFFFE && scalar.value != 0xFFFF { out.unicodeScalars.append(scalar) }
+            }
+        }
+        return out
+    }
 
     private static func commandType(_ command: MDMCommand) -> String {
         switch command {

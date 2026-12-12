@@ -277,6 +277,7 @@ struct PrivilegeTableTests {
         "Send Mobile Device Remote Lock Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",
         "Send Mobile Device Remove Passcode Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",
         "Send Mobile Device Restart Device Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",
+        "Send Mobile Device Lost Mode Command": "checked by Jamf Pro for the Classic Lost Mode commands; not in this description",
         "Send Mobile Device Shut Down Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",
         "Send Computer Restart Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",
         "Send Computer Shut Down Command": "checked by Jamf Pro for the command; the description lists only View MDM command information",

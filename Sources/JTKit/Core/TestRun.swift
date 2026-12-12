@@ -93,6 +93,34 @@ public nonisolated enum TestRun {
         public var errorDescription: String? { message }
     }
 
+    /// Whether a client refuses device commands under tests (1.17.0): Apple
+    /// Business’s command executions (`ABM.Client`). Lost Mode and every
+    /// other command are refused by the app’s own guards as well.
+    public struct CommandPolicy: Sendable {
+        /// Refused: nothing is sent, and the attempt is written to `log`.
+        public let refuses: Bool
+        public let log: AttemptLog?
+
+        init(refuses: Bool, log: AttemptLog?) {
+            self.refuses = refuses
+            self.log = log
+        }
+
+        /// Refused when this launch is under tests (`TestRun.isActive`).
+        public static func refusedUnderTests(log: AttemptLog? = nil) -> CommandPolicy {
+            CommandPolicy(refuses: TestRun.isActive, log: log)
+        }
+
+        /// For unit tests whose requests go to a mock server only.
+        public static let allowed = CommandPolicy(refuses: false, log: nil)
+
+        /// Always refused (JTKit’s tests).
+        static func refused(log: AttemptLog?) -> CommandPolicy { CommandPolicy(refuses: true, log: log) }
+
+        /// "Refused under tests: Apple Business device commands are never sent."
+        public static let refusal = "Refused under tests: Apple Business device commands are never sent."
+    }
+
     /// A session that sends nothing: every request, a sign-in included, is
     /// written to `log` as "METHOD host/path" (after "`kind`: " when given)
     /// and fails before it leaves the Mac, with `message` as its description

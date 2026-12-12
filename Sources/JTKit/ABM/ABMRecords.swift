@@ -190,16 +190,55 @@ extension ABM {
     }
 
     /// The management state of one device under Apple’s built-in
-    /// management. Reporting only: the API has no commands for these devices.
+    /// management. Its commands are `ABM.Client.send` (1.17.0, Apple
+    /// Business API 2.9).
     public struct ManagedDeviceDetail: Sendable, Decodable, Hashable {
         public var lastCheckInDateTime: String?
         public var osVersion: String?
         public var platform: String?
         public var isFileVaultEnabled: Bool?
         public var isFirewallEnabled: Bool?
+        /// LOCKED or UNLOCKED.
         public var deviceLockStatus: String?
+        /// ERASED or NOT_ERASED.
         public var deviceEraseStatus: String?
+        /// ENABLED or DISABLED.
         public var lostModeStatus: String?
+        /// Apple Business API 2.9 (1.17.0); nil when Apple doesn’t say.
+        public var isSupervised: Bool?
+
+        public init(lastCheckInDateTime: String? = nil, osVersion: String? = nil, platform: String? = nil,
+                    isFileVaultEnabled: Bool? = nil, isFirewallEnabled: Bool? = nil, deviceLockStatus: String? = nil,
+                    deviceEraseStatus: String? = nil, lostModeStatus: String? = nil, isSupervised: Bool? = nil) {
+            self.lastCheckInDateTime = lastCheckInDateTime
+            self.osVersion = osVersion
+            self.platform = platform
+            self.isFileVaultEnabled = isFileVaultEnabled
+            self.isFirewallEnabled = isFirewallEnabled
+            self.deviceLockStatus = deviceLockStatus
+            self.deviceEraseStatus = deviceEraseStatus
+            self.lostModeStatus = lostModeStatus
+            self.isSupervised = isSupervised
+        }
+
+        /// In Lost Mode: true for ENABLED, false for DISABLED, nil when Apple
+        /// doesn’t say.
+        public var isInLostMode: Bool? {
+            switch lostModeStatus?.uppercased() {
+            case "ENABLED": true
+            case "DISABLED": false
+            default: nil
+            }
+        }
+
+        /// Locked: true for LOCKED, false for UNLOCKED, nil otherwise.
+        public var isLocked: Bool? {
+            switch deviceLockStatus?.uppercased() {
+            case "LOCKED": true
+            case "UNLOCKED": false
+            default: nil
+            }
+        }
     }
 
     /// One audit event about a device: when, what, by whom, whether it

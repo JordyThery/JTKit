@@ -88,7 +88,7 @@ struct MDMCommandRuleTests {
                     .redeployFramework, .unmanage])
         #expect(MDMCommand.allCases.filter { $0.applies(to: .mobileDevice, on: .jamfPro) }
                 == [.blankPush, .renewProfile, .updateInventory, .lockMobile, .clearPasscode, .restartMobile,
-                    .shutDownMobile, .wipeMobile, .unmanage])
+                    .shutDownMobile, .wipeMobile, .unmanage, .enableLostMode, .disableLostMode, .playLostModeSound])
         #expect(MDMCommand.updateInventory.applies(to: .computer, on: .jamfSchool))
         #expect(MDMCommand.restartMobile.applies(to: .computer, on: .jamfSchool))
         #expect(!MDMCommand.wipeMobile.applies(to: .computer, on: .jamfSchool))

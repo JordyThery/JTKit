@@ -1,7 +1,8 @@
 import Foundation
 
-/// The MDM commands the apps send to Jamf Pro, Jamf School and Intune
-/// devices, with the rules every app follows: what each one is called and
+/// The MDM commands the apps send to Jamf Pro, Jamf School, Intune and
+/// Apple Business devices (Apple Business’s built-in device management,
+/// 1.17.0), with the rules every app follows: what each one is called and
 /// does, whether it can be undone, how it is confirmed, whether it needs a
 /// PIN, whether it works over the Platform API, its Jamf Pro privilege, and
 /// on Intune its Graph action and permission.
@@ -31,11 +32,21 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     /// list for Intune only (Graph’s `DELETE managedDevices/{id}`); the apps
     /// remove Jamf Pro and Jamf School records their own way.
     case deleteRecord
+    /// Supervised iPhones and iPads on Jamf Pro and Apple Business (1.17.0):
+    /// the device locks and shows a message and phone number. Never reads
+    /// or shows the device’s location.
+    case enableLostMode
+    case disableLostMode
+    /// Only for a device in Lost Mode.
+    case playLostModeSound
 
     public enum Product: Sendable, Hashable {
         case jamfPro
         case jamfSchool
         case intune
+        /// Apple Business’s built-in device management (1.17.0), through
+        /// Apple’s command executions (`ABM.Client.send`).
+        case appleBusiness
     }
 
     public enum DeviceKind: String, Sendable, Hashable, Codable {
@@ -60,7 +71,15 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         case .shutDownMobile: "Shut Down Device"
         case .wipeMobile: "Wipe Device"
         case .deleteRecord: "Delete Record"
+        case .enableLostMode: "Enable Lost Mode"
+        case .disableLostMode: "Disable Lost Mode"
+        case .playLostModeSound: "Play Lost Mode Sound"
         }
+    }
+
+    /// Enable Lost Mode, Disable Lost Mode and Play Lost Mode Sound.
+    public var isLostMode: Bool {
+        self == .enableLostMode || self == .disableLostMode || self == .playLostModeSound
     }
 
     /// The title on a product: Intune calls two of them by its own names,
@@ -80,6 +99,7 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     ///   instead (Apple’s `NotifyUser`); ignored by every other command.
     public func consequence(on product: Product, notifyingUser: Bool = false) -> String {
         if product == .intune, let text = intuneConsequence { return text }
+        if product == .appleBusiness, let text = appleBusinessConsequence { return text }
         return switch self {
         case .lockComputer: "The Mac will lock immediately and require the PIN to be used again."
         case .wipeComputer: "All data on the Mac will be erased. This can’t be undone."
@@ -98,12 +118,28 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
             case .jamfPro: "The MDM profile is removed, so Jamf Pro can no longer manage the device. Its inventory record stays until you delete it."
             case .jamfSchool: "The MDM profile is removed, so Jamf School can no longer manage the device. Its record stays until you move it to the trash."
             case .intune: intuneConsequence ?? ""
+            case .appleBusiness: ""
             }
         case .clearPasscode: "The device passcode will be removed."
         case .restartMobile: "The device will restart immediately."
         case .shutDownMobile: "The device will shut down immediately and stay off until someone powers it back on."
         case .wipeMobile: "All data on the device will be erased. This can’t be undone."
         case .deleteRecord: "The device’s record will be deleted. The device itself isn’t changed."
+        case .enableLostMode: "The device locks and shows your message and phone number until Lost Mode is disabled. Its user can’t use it in the meantime."
+        case .disableLostMode: "Lost Mode ends, and the device’s passcode unlocks it again."
+        case .playLostModeSound: "The device plays a sound to help find it. It must be in Lost Mode."
+        }
+    }
+
+    /// Apple Business’s own texts (1.17.0); nil where the general one holds.
+    /// Apple’s Lock takes no PIN from the admin, and an erased device leaves
+    /// Apple Business’s built-in device management.
+    private var appleBusinessConsequence: String? {
+        switch self {
+        case .lockComputer: "The Mac will lock the next time Apple Business reaches it."
+        case .wipeComputer: "All data on the Mac will be erased, and Apple Business no longer manages it. This can’t be undone."
+        case .wipeMobile: "All data on the device will be erased, and Apple Business no longer manages it. This can’t be undone."
+        default: nil
         }
     }
 
@@ -119,7 +155,8 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         case .wipeComputer: "All data on the Mac will be erased and it returns to factory settings. This can’t be undone."
         case .unmanage: "The device is retired: company data and the management profile are removed, so Intune can no longer manage it. Its record is deleted too once the device acknowledges."
         case .deleteRecord: "The record will be deleted from Intune. The device itself stays enrolled and will reappear at its next check-in; Retire Device is what unmanages it."
-        case .lockComputer, .restartComputer, .shutDownComputer, .blankPush, .renewProfile, .redeployFramework: nil
+        case .lockComputer, .restartComputer, .shutDownComputer, .blankPush, .renewProfile, .redeployFramework,
+             .enableLostMode, .disableLostMode, .playLostModeSound: nil
         }
     }
 
@@ -130,7 +167,7 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     /// Shown with a destructive (red) button.
     public var isDestructive: Bool {
         switch self {
-        case .wipeComputer, .wipeMobile, .lockComputer, .lockMobile, .unmanage, .deleteRecord: true
+        case .wipeComputer, .wipeMobile, .lockComputer, .lockMobile, .unmanage, .deleteRecord, .enableLostMode: true
         default: false
         }
     }
@@ -174,13 +211,24 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     /// Intune keeps one collection for every platform. Lock and Clear
     /// Passcode are for mobile devices only there: Graph accepts both
     /// against a Mac, and neither does what the name says on one.
+    ///
+    /// Apple Business (1.17.0): Lock Computer for Macs; Clear Passcode and
+    /// Lost Mode for iPhones and iPads; Wipe for every device.
     public func applies(to kind: DeviceKind, on product: Product) -> Bool {
         if product == .intune {
             return switch self {
             case .updateInventory, .restartMobile, .shutDownMobile, .unmanage, .deleteRecord: true
             case .lockMobile, .clearPasscode, .wipeMobile: kind == .mobileDevice
             case .wipeComputer: kind == .computer
-            case .lockComputer, .restartComputer, .shutDownComputer, .blankPush, .renewProfile, .redeployFramework: false
+            case .lockComputer, .restartComputer, .shutDownComputer, .blankPush, .renewProfile, .redeployFramework,
+                 .enableLostMode, .disableLostMode, .playLostModeSound: false
+            }
+        }
+        if product == .appleBusiness {
+            return switch self {
+            case .lockComputer, .wipeComputer: kind == .computer
+            case .wipeMobile, .clearPasscode, .enableLostMode, .disableLostMode, .playLostModeSound: kind == .mobileDevice
+            default: false
             }
         }
         return switch (product, self) {
@@ -197,8 +245,13 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         case (.jamfSchool, .updateInventory), (.jamfSchool, .restartMobile),
              (_, .blankPush), (_, .renewProfile), (_, .unmanage):
             true
-        // Intune is answered above; Delete Record isn’t a Jamf command
-        case (.intune, _), (_, .deleteRecord):
+        // Lost Mode: Jamf Pro only; Jamf School’s API has none
+        case (.jamfPro, .enableLostMode), (.jamfPro, .disableLostMode), (.jamfPro, .playLostModeSound):
+            kind == .mobileDevice
+        case (_, .enableLostMode), (_, .disableLostMode), (_, .playLostModeSound):
+            false
+        // Intune and Apple Business are answered above; Delete Record isn’t a Jamf command
+        case (.intune, _), (.appleBusiness, _), (_, .deleteRecord):
             false
         }
     }
@@ -228,6 +281,8 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         case .wipeMobile: .sendMobileDeviceRemoteWipeCommand
         case .unmanage: kind == .computer ? .sendComputerUnmanageCommand : .unmanageMobileDevices
         case .deleteRecord: kind == .computer ? .deleteComputers : .deleteMobileDevices
+        // the Classic API’s mobile device commands (1.17.0)
+        case .enableLostMode, .disableLostMode, .playLostModeSound: .sendMobileDeviceLostModeCommand
         }
     }
 
@@ -256,7 +311,8 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
             [.viewMDMCommandInformation]
         case .clearPasscode: [.viewMDMCommandInformation, .readMobileDevices]
         case .blankPush: [.sendDeclarativeManagementCommand]
-        case .wipeComputer, .wipeMobile, .renewProfile, .updateInventory, .unmanage, .deleteRecord: []
+        case .wipeComputer, .wipeMobile, .renewProfile, .updateInventory, .unmanage, .deleteRecord,
+             .enableLostMode, .disableLostMode, .playLostModeSound: []
         }
         return [own] + others.filter { $0 != own }
     }
@@ -280,9 +336,36 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         // survives, and leaving them out asks for a plain erase
         case .wipeComputer, .wipeMobile: ("POST", "\(device)/wipe", Data("{}".utf8))
         case .deleteRecord: ("DELETE", device, nil)
-        case .lockComputer, .restartComputer, .shutDownComputer, .blankPush, .renewProfile, .redeployFramework: nil
+        case .lockComputer, .restartComputer, .shutDownComputer, .blankPush, .renewProfile, .redeployFramework,
+             .enableLostMode, .disableLostMode, .playLostModeSound: nil
         }
     }
+
+    /// Whether the command goes only to supervised devices (1.17.0): Lost
+    /// Mode everywhere, and Clear Passcode on Apple Business, as Apple
+    /// documents. A target known to be unsupervised is skipped
+    /// (`SkipReason.notSupervised`); one whose supervision isn’t known is
+    /// sent, and the device refuses it if it isn’t.
+    public func needsSupervision(on product: Product) -> Bool {
+        isLostMode || (product == .appleBusiness && self == .clearPasscode)
+    }
+
+    /// Whether the command takes a message and a phone number (1.17.0):
+    /// Enable Lost Mode, and Lock Computer on Apple Business (Apple’s lock
+    /// takes them; Jamf Pro’s Lock takes a PIN instead).
+    public func takesMessage(on product: Product) -> Bool {
+        self == .enableLostMode || (product == .appleBusiness && self == .lockComputer)
+    }
+
+    /// Whether the command takes a footnote: Enable Lost Mode only.
+    public var takesFootnote: Bool { self == .enableLostMode }
+
+    /// The error code a device in Lost Mode answers other commands with
+    /// (Apple’s documentation of its command executions).
+    public static let lostModeErrorCode = 12078
+
+    /// What error 12078 means, in plain words.
+    public static let inLostModeMessage = "The device is in Lost Mode. Disable Lost Mode first."
 }
 
 // MARK: - Targets and plans
@@ -301,13 +384,19 @@ extension MDMCommand {
         public var udid: String?
         /// The UUID `v2/mdm/commands` and the DDM sync address devices by.
         public var managementID: String?
+        /// Whether the device is supervised, nil when not known (1.17.0).
+        /// Read only for the commands that need supervision
+        /// (`needsSupervision(on:)`).
+        public var supervised: Bool?
 
-        public init(serial: String, recordID: String, kind: DeviceKind, udid: String? = nil, managementID: String? = nil) {
+        public init(serial: String, recordID: String, kind: DeviceKind, udid: String? = nil, managementID: String? = nil,
+                    supervised: Bool? = nil) {
             self.serial = serial
             self.recordID = recordID
             self.kind = kind
             self.udid = udid
             self.managementID = managementID
+            self.supervised = supervised
         }
 
         /// A Jamf Pro record: `id` is the computer or mobile device ID.
@@ -325,6 +414,12 @@ extension MDMCommand {
         public static func intune(serial: String, managedDeviceID: String, kind: DeviceKind) -> Target {
             Target(serial: serial, recordID: managedDeviceID, kind: kind)
         }
+
+        /// A device in Apple Business’s built-in device management (1.17.0),
+        /// addressed by its serial number.
+        public static func appleBusiness(serial: String, kind: DeviceKind, supervised: Bool? = nil) -> Target {
+            Target(serial: serial, recordID: serial, kind: kind, supervised: supervised)
+        }
     }
 
     /// Why a device doesn’t get the command.
@@ -337,6 +432,8 @@ extension MDMCommand {
         case noUDID
         /// The app found no record for it on the connection.
         case noRecord
+        /// The command needs a supervised device, and this one isn’t (1.17.0).
+        case notSupervised
         /// The run was stopped (a wait before a retry ended with
         /// `RequestWaits.cancelAll()`, or the task canceled) before this
         /// device’s request was sent (1.3.2).
@@ -350,6 +447,7 @@ extension MDMCommand {
             case .noManagementID: "the record has no management ID. Run a fresh lookup first."
             case .noUDID: "the record has no UDID, so the MDM profile can’t be renewed. Run a fresh lookup first."
             case .noRecord: "no record on this connection."
+            case .notSupervised: "the device isn’t supervised, and the command needs a supervised device."
             case .stopped: "not sent, stopped."
             }
         }
@@ -363,6 +461,7 @@ extension MDMCommand {
             case .noManagementID: one ? "1 has no management ID" : "\(count) have no management ID"
             case .noUDID: one ? "1 has no UDID" : "\(count) have no UDID"
             case .noRecord: one ? "1 has no record on this connection" : "\(count) have no record on this connection"
+            case .notSupervised: one ? "1 isn’t supervised" : "\(count) aren’t supervised"
             case .stopped: one ? "1 wasn’t sent, stopped" : "\(count) weren’t sent, stopped"
             }
         }
@@ -405,7 +504,8 @@ extension MDMCommand {
             counts = counts.filter { $0.value > 0 }
             guard !counts.isEmpty else { return nil }
             let selected = receiving.count + counts.values.reduce(0, +)
-            let order: [SkipReason] = [.noRecord, .noManagementID, .noUDID, .notApplicable(.computer), .notApplicable(.mobileDevice)]
+            let order: [SkipReason] = [.noRecord, .noManagementID, .noUDID, .notSupervised, .notApplicable(.computer),
+                                       .notApplicable(.mobileDevice)]
             let reasons = order.compactMap { reason in counts[reason].map { reason.phrase(count: $0) } }
                 .formatted(.list(type: .and))
             let receivingText = receiving.count == 1 ? "1 will receive the command" : "\(receiving.count) will receive the command"
@@ -424,6 +524,8 @@ extension MDMCommand {
         for target in targets {
             if !applies(to: target.kind, on: product) {
                 plan.skipped.append(Skipped(target: target, reason: .notApplicable(target.kind)))
+            } else if needsSupervision(on: product), target.supervised == false {
+                plan.skipped.append(Skipped(target: target, reason: .notSupervised))
             } else if let missing = missingIdentifier(target, on: product, overPlatformAPI: overPlatformAPI) {
                 plan.skipped.append(Skipped(target: target, reason: missing))
             } else {
@@ -444,7 +546,8 @@ extension MDMCommand {
             return (target.managementID ?? "").isEmpty ? .noManagementID : nil
         case .restartMobile, .shutDownMobile:
             return !overPlatformAPI && (target.managementID ?? "").isEmpty ? .noManagementID : nil
-        case .wipeComputer, .wipeMobile, .unmanage, .redeployFramework, .updateInventory, .deleteRecord:
+        case .wipeComputer, .wipeMobile, .unmanage, .redeployFramework, .updateInventory, .deleteRecord,
+             .enableLostMode, .disableLostMode, .playLostModeSound:
             return nil
         }
     }
@@ -453,6 +556,70 @@ extension MDMCommand {
 // MARK: - Confirming
 
 extension MDMCommand {
+    /// Where a command goes: one organization or connection, as a client
+    /// names itself (`ABM.Client.commandDestination`,
+    /// `JamfPlatform.Client.commandDestination`) (1.17.0). A confirmation
+    /// made with it is refused by any other client.
+    public struct Destination: Sendable, Hashable, CustomStringConvertible {
+        public let id: String
+
+        public init(_ id: String) {
+            self.id = id
+        }
+
+        public var description: String { "Destination(\(id))" }
+    }
+
+    /// What a command shows on the device (1.17.0): Enable Lost Mode’s
+    /// message, phone number and footnote, and Apple Business Lock
+    /// Computer’s message and phone number. Never stored or printed, and
+    /// masked in the activity log.
+    public struct Parameters: Sendable, Hashable, CustomStringConvertible {
+        public var message: String
+        public var phoneNumber: String
+        public var footnote: String
+
+        public init(message: String = "", phoneNumber: String = "", footnote: String = "") {
+            self.message = message
+            self.phoneNumber = phoneNumber
+            self.footnote = footnote
+        }
+
+        public var description: String { "Parameters(<redacted>)" }
+
+        /// Trimmed, and only what `command` takes on `product`.
+        func kept(for command: MDMCommand, on product: Product) -> Parameters {
+            func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard command.takesMessage(on: product) else { return Parameters() }
+            return Parameters(message: trimmed(message), phoneNumber: trimmed(phoneNumber),
+                              footnote: command.takesFootnote ? trimmed(footnote) : "")
+        }
+
+        /// Longest text each field takes. Apple and Jamf document none; a
+        /// lock screen shows little more.
+        public static let maximumLength = 500
+    }
+
+    /// Whether the command’s confirmation is tied to one organization or
+    /// connection and used once (1.17.0): every Apple Business command, and
+    /// Lost Mode everywhere.
+    public func needsDestination(on product: Product) -> Bool {
+        product == .appleBusiness || isLostMode
+    }
+
+    /// Whether the confirmation names the connection or organization, also
+    /// for one device: a command that can’t be undone, Apple Business’s Lock
+    /// Computer (the admin doesn’t choose its PIN), and Enable Lost Mode.
+    public func namesConnection(on product: Product) -> Bool {
+        !canBeUndone || self == .enableLostMode || (product == .appleBusiness && self == .lockComputer)
+    }
+
+    /// Whether the confirmation asks to type the number of devices from two:
+    /// a command that can’t be undone, and Apple Business’s Lock Computer.
+    public func asksNumber(on product: Product) -> Bool {
+        !canBeUndone || (product == .appleBusiness && self == .lockComputer)
+    }
+
     /// How a command, or any other device action, is confirmed. The rules,
     /// the same in every app:
     /// - something that can’t be undone always names the connection, also
@@ -486,6 +653,9 @@ extension MDMCommand {
         /// Restart Computer asks the user instead of restarting at once
         /// (1.15.0): what to pass on when sending.
         public private(set) var notifiesUser = false
+        /// The organization or connection it is for (1.17.0); nil when not
+        /// tied to one.
+        public private(set) var destination: Destination?
 
         public static let pinLength = 6
 
@@ -521,18 +691,23 @@ extension MDMCommand {
         ///
         /// - Parameter notifyingUser: Restart Computer asks the user instead
         ///   of restarting at once; the message says so.
+        /// - Parameter destination: the client’s `commandDestination` (1.17.0).
+        ///   Required for every Apple Business command and for Lost Mode
+        ///   (`needsDestination(on:)`): without it the send is refused.
         public init(_ command: MDMCommand, plan: Plan, on product: Product, connectionName: String?,
-                    extra: [SkipReason: Int] = [:], notifyingUser: Bool = false) {
+                    extra: [SkipReason: Int] = [:], notifyingUser: Bool = false, destination: Destination? = nil) {
             let receiving = plan.receiving
             self.init(action: command.title(on: product), subject: receiving.count == 1 ? receiving[0].serial : nil,
                       count: receiving.count,
                       message: command.consequence(on: product, notifyingUser: notifyingUser && command.canNotifyUser),
-                      irreversible: !command.canBeUndone, connectionName: connectionName,
+                      irreversible: !command.canBeUndone, namesConnection: command.namesConnection(on: product),
+                      connectionName: connectionName,
                       needsPIN: command.needsPIN(on: product), explanation: plan.explanation(extra: extra),
-                      isDestructive: command.isDestructive)
+                      isDestructive: command.isDestructive, asksNumber: command.asksNumber(on: product))
             self.command = command
             self.product = product
             notifiesUser = notifyingUser && command.canNotifyUser
+            self.destination = destination
         }
 
         /// No device receives it: it is refused, never sent.
@@ -544,8 +719,22 @@ extension MDMCommand {
 
         /// What is still missing before it can be sent, nil when it can be.
         /// Never nil when it is refused.
-        public func problem(typedCount typed: String = "", pin: String = "", pinAgain: String = "") -> String? {
+        ///
+        /// - Parameter parameters: Enable Lost Mode needs a message, a phone
+        ///   number or both (1.17.0); no field may be longer than
+        ///   `Parameters.maximumLength`.
+        public func problem(typedCount typed: String = "", pin: String = "", pinAgain: String = "",
+                            parameters: Parameters = Parameters()) -> String? {
             if isRefused { return "None of the selected devices can receive it." }
+            if let command, let product {
+                let kept = parameters.kept(for: command, on: product)
+                if command == .enableLostMode, kept.message.isEmpty, kept.phoneNumber.isEmpty {
+                    return "Enter a message, a phone number or both."
+                }
+                if [kept.message, kept.phoneNumber, kept.footnote].contains(where: { $0.count > Parameters.maximumLength }) {
+                    return "Keep each field under \(Parameters.maximumLength) characters."
+                }
+            }
             if asksPINTwice {
                 guard Self.isValidPIN(pin) else { return "Enter a \(Self.pinLength)-digit PIN." }
                 guard pin == pinAgain else { return "The two PINs don’t match." }
@@ -566,11 +755,14 @@ extension MDMCommand {
         ///
         /// - Throws: `MDMCommand.Refusal` with `problem(...)` while something
         ///   is missing or it is refused.
-        public func approve(typedCount typed: String = "", pin: String = "", pinAgain: String = "") throws -> Approval {
-            if let problem = problem(typedCount: typed, pin: pin, pinAgain: pinAgain) {
+        public func approve(typedCount typed: String = "", pin: String = "", pinAgain: String = "",
+                            parameters: Parameters = Parameters()) throws -> Approval {
+            if let problem = problem(typedCount: typed, pin: pin, pinAgain: pinAgain, parameters: parameters) {
                 throw MDMCommand.Refusal(problem)
             }
-            return Approval(command: command, product: product, deviceCount: deviceCount, pin: asksPINTwice ? pin : nil)
+            let kept = command.flatMap { command in product.map { parameters.kept(for: command, on: $0) } } ?? Parameters()
+            return Approval(command: command, product: product, deviceCount: deviceCount, pin: asksPINTwice ? pin : nil,
+                            destination: destination, parameters: kept)
         }
 
         /// A confirmation that was answered, from `approve(...)`. The PIN in
@@ -582,12 +774,22 @@ extension MDMCommand {
             public let product: Product?
             public let deviceCount: Int
             let pin: String?
+            /// The organization or connection it was given for (1.17.0).
+            public let destination: Destination?
+            /// What the device shows (1.17.0); never printed.
+            let parameters: Parameters
+            /// Tells this answer apart from every other, so it is used once.
+            let id: UUID
 
-            fileprivate init(command: MDMCommand?, product: Product?, deviceCount: Int, pin: String?) {
+            fileprivate init(command: MDMCommand?, product: Product?, deviceCount: Int, pin: String?,
+                             destination: Destination? = nil, parameters: Parameters = Parameters()) {
                 self.command = command
                 self.product = product
                 self.deviceCount = deviceCount
                 self.pin = pin
+                self.destination = destination
+                self.parameters = parameters
+                id = UUID()
             }
 
             public var description: String {
@@ -597,15 +799,22 @@ extension MDMCommand {
     }
 
     /// Whether sending it on `product` takes a `Confirmation.Approval`: a
-    /// command that can’t be undone, or one that takes a PIN.
+    /// command that can’t be undone, or one that takes a PIN, and (1.17.0)
+    /// every Apple Business command and Lost Mode.
     public func needsApproval(on product: Product) -> Bool {
-        !canBeUndone || needsPIN(on: product)
+        !canBeUndone || needsPIN(on: product) || needsDestination(on: product)
     }
 
     /// Refuses the command unless the approval is for it, on this product,
     /// and for `count` receiving devices (nil: any number). Without an
     /// approval, only a command that doesn’t need one passes.
-    func check(_ approval: Confirmation.Approval?, on product: Product, receiving count: Int?) throws {
+    ///
+    /// - Parameter destination: the sending client’s own (1.17.0). An
+    ///   approval tied to another one is refused; a command that needs one
+    ///   (`needsDestination(on:)`) is refused without it on either side,
+    ///   and its approval is used up here, so it can’t send twice.
+    func check(_ approval: Confirmation.Approval?, on product: Product, receiving count: Int?,
+               destination: Destination? = nil) throws {
         guard let approval else {
             if needsApproval(on: product) {
                 throw Refusal("\(title(on: product)) needs a confirmation first. Nothing was sent.")
@@ -619,7 +828,28 @@ extension MDMCommand {
             func devices(_ n: Int) -> String { n == 1 ? "1 device" : "\(n) devices" }
             throw Refusal("The confirmation was for \(devices(approval.deviceCount)), not \(devices(count)). Nothing was sent.")
         }
+        if let bound = approval.destination, let destination, bound != destination {
+            throw Refusal("The confirmation was for another organization or connection. Nothing was sent.")
+        }
+        if needsDestination(on: product) {
+            guard approval.destination != nil, destination != nil else {
+                throw Refusal("The confirmation doesn’t say which organization or connection it is for. Nothing was sent.")
+            }
+            guard UsedApprovals.shared.use(approval.id) else {
+                throw Refusal("This confirmation was already used. Confirm the command again to send it. Nothing was sent.")
+            }
+        }
     }
+}
+
+/// The approvals already used to send, for as long as the app runs (1.17.0).
+nonisolated final class UsedApprovals: @unchecked Sendable {
+    static let shared = UsedApprovals()
+    private let lock = NSLock()
+    private var used: Set<UUID> = []
+
+    /// True the first time only.
+    func use(_ id: UUID) -> Bool { lock.withLock { used.insert(id).inserted } }
 }
 
 // MARK: - Results
@@ -634,7 +864,34 @@ extension MDMCommand {
         /// (Renew MDM Profile’s `udidsNotProcessed`, Blank Push’s `errorUuids`).
         case notProcessed
         case skipped(SkipReason)
+        /// Apple Business (1.17.0): the device carried it out.
+        case acknowledged
+        /// Apple Business: sent, and the device hasn’t answered yet. A
+        /// warning, never a failure: a device that is off answers later.
+        case waitingForDevice
+        /// Apple Business didn’t accept it for this device; Apple’s reason
+        /// when it gave one. Nothing was sent to the device.
+        case rejected(String?)
+        /// Apple Business answered with a server error or not at all: the
+        /// command may have been sent. Never repeated, never counted as sent
+        /// or failed.
+        case unconfirmed
+        /// A status word Apple Business reports that JTKit doesn’t know,
+        /// shown as written, never as a failure.
+        case reported(String)
+
+        /// The command reached the device’s queue (or the device): sent,
+        /// acknowledged, waiting for the device, or a status Apple reports.
+        public var reachedDevice: Bool {
+            switch self {
+            case .sent, .acknowledged, .waitingForDevice, .reported: true
+            default: false
+            }
+        }
     }
+
+    /// "Apple Business didn’t confirm the command. It may have been sent: …"
+    public static let unconfirmedMessage = "Apple Business didn’t confirm the command. It may have been sent: check the device in Apple Business before sending it again."
 
     public struct DeviceOutcome: Sendable, Hashable {
         public var target: Target
@@ -654,14 +911,46 @@ extension MDMCommand {
         /// Something about the whole command, e.g. Blank Push sent without
         /// its visible DDM sync.
         public var warning: String?
+        /// Apple Business’s command executions, for `ABM.Client.checkAgain`
+        /// (1.17.0); empty for every other product.
+        public var executions: [Execution]
 
-        public init(command: String, outcomes: [DeviceOutcome], warning: String? = nil) {
+        public init(command: String, outcomes: [DeviceOutcome], warning: String? = nil, executions: [Execution] = []) {
             self.command = command
             self.outcomes = outcomes
             self.warning = warning
+            self.executions = executions
         }
 
-        public var sent: [Target] { outcomes.filter { $0.outcome == .sent }.map(\.target) }
+        /// The devices it reached (`Outcome.reachedDevice`).
+        public var sent: [Target] { outcomes.filter { $0.outcome.reachedDevice }.map(\.target) }
+
+        /// "2 acknowledged, 1 waiting for the device." for Apple Business,
+        /// nil when no device has an Apple status (1.17.0).
+        public var statusSummary: String? {
+            var acknowledged = 0, waiting = 0, failed = 0, rejected = 0, unconfirmed = 0, other = 0
+            for item in outcomes {
+                switch item.outcome {
+                case .acknowledged: acknowledged += 1
+                case .waitingForDevice: waiting += 1
+                case .failed: failed += 1
+                case .rejected: rejected += 1
+                case .unconfirmed: unconfirmed += 1
+                case .reported: other += 1
+                default: break
+                }
+            }
+            guard acknowledged + waiting + rejected + unconfirmed + other > 0 else { return nil }
+            let parts = [
+                acknowledged > 0 ? "\(acknowledged) acknowledged" : nil,
+                waiting > 0 ? "\(waiting) waiting for the device" : nil,
+                other > 0 ? "\(other) with another status" : nil,
+                failed > 0 ? "\(failed) failed" : nil,
+                rejected > 0 ? "\(rejected) not accepted by Apple Business" : nil,
+                unconfirmed > 0 ? "\(unconfirmed) not confirmed" : nil,
+            ].compactMap { $0 }
+            return parts.joined(separator: ", ") + "."
+        }
 
         /// The devices not sent to because the run was stopped (1.3.2).
         public var stopped: [Target] { outcomes.filter { $0.outcome == .skipped(.stopped) }.map(\.target) }
@@ -682,10 +971,12 @@ extension MDMCommand {
             var notProcessed = [String]()
             for item in outcomes {
                 switch item.outcome {
-                case .sent, .skipped(.notApplicable): break
+                case .sent, .acknowledged, .skipped(.notApplicable): break
                 case .failed(let message): lines.append("\(item.target.serial): \(message)")
                 case .skipped(let reason): lines.append("\(item.target.serial): \(reason.line)")
                 case .notProcessed: notProcessed.append(item.target.serial)
+                case .waitingForDevice, .rejected, .unconfirmed, .reported:
+                    lines.append("\(item.target.serial): \(item.outcome.line ?? "")")
                 }
             }
             if !notProcessed.isEmpty {
@@ -701,6 +992,23 @@ extension MDMCommand {
         }
     }
 
+    /// One Apple Business command execution (1.17.0): Apple’s ID, the
+    /// serial numbers it was sent for, and how many Apple accepted and
+    /// rejected.
+    public struct Execution: Sendable, Hashable {
+        public var id: String
+        public var serials: [String]
+        public var devicesAccepted: Int?
+        public var devicesRejected: Int?
+
+        public init(id: String, serials: [String], devicesAccepted: Int? = nil, devicesRejected: Int? = nil) {
+            self.id = id
+            self.serials = serials
+            self.devicesAccepted = devicesAccepted
+            self.devicesRejected = devicesRejected
+        }
+    }
+
     /// Thrown when nothing is sent at all: the connection can’t carry the
     /// command, no device has what its address needs, or the PIN is missing.
     public struct Refusal: Error, LocalizedError, Sendable, Hashable {
@@ -711,6 +1019,22 @@ extension MDMCommand {
         }
 
         public var errorDescription: String? { message }
+    }
+}
+
+extension MDMCommand.Outcome {
+    /// After "SERIAL: " for the outcomes Apple Business adds (1.17.0); nil
+    /// for the others, which `Result.problems` words itself.
+    public var line: String? {
+        switch self {
+        case .acknowledged: "acknowledged."
+        case .waitingForDevice: "waiting for the device."
+        case .rejected(let reason?): "Apple Business didn’t accept it: \(reason)"
+        case .rejected(nil): "Apple Business didn’t accept it."
+        case .unconfirmed: MDMCommand.unconfirmedMessage
+        case .reported(let status): "Apple Business reports “\(status)”."
+        default: nil
+        }
     }
 }
 
@@ -736,7 +1060,7 @@ extension ActivityLog {
                            connection: connection, devices: serials))
             return
         }
-        let sent = outcomes.filter { $0.outcome == .sent }.count
+        let sent = outcomes.filter { $0.outcome.reachedDevice }.count
         let stopped = outcomes.filter { $0.outcome == .skipped(.stopped) }.count
         let summary = stopped > 0
             ? "\(title) stopped: \(sent) sent, \(stopped) not sent"
@@ -759,12 +1083,21 @@ extension ActivityLog {
                 lines.append("\(item.target.serial): not sent, stopped")
             case .skipped(let reason):
                 lines.append("\(item.target.serial): skipped — \(reason.line)")
+            // Apple Business (1.17.0)
+            case .acknowledged:
+                lines.append("\(item.target.serial): acknowledged.")
+            case .rejected:
+                failed = true
+                lines.append("\(item.target.serial): \(item.outcome.line ?? "")")
+            case .waitingForDevice, .unconfirmed, .reported:
+                lines.append("\(item.target.serial): \(item.outcome.line ?? "")")
             }
         }
+        let onlyAcknowledged = outcomes.allSatisfy { $0.outcome == .sent || $0.outcome == .acknowledged }
         if let warning { lines.append(warning) }
         var entry = ActivityLogEntry.action(summary, note: lines.isEmpty ? nil : lines.joined(separator: "\n"),
                                             failed: failed, service: service, connection: connection, devices: serials)
-        entry.isWarning = !failed && !lines.isEmpty
+        entry.isWarning = !failed && !lines.isEmpty && !(onlyAcknowledged && warning == nil)
         append(entry)
     }
 

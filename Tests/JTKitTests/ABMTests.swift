@@ -82,7 +82,7 @@ struct AppleRig {
     let client: ABM.Client
 
     init(_ server: MockServer = Apple.server(), service: ABM.Service = .business, pem: String? = nil,
-         hints: [String] = [], clientID: String = "BUSINESSAPI.abc") {
+         hints: [String] = [], clientID: String = "BUSINESSAPI.abc", commands: TestRun.CommandPolicy = .allowed) {
         self.server = server
         self.pem = pem ?? key.pemRepresentation
         let recorder = ABM.recorder(service, session: server.session, log: log, connection: "Lab Org")
@@ -91,7 +91,8 @@ struct AppleRig {
         tokens = ABM.TokenProvider(service: service, clientID: clientID, keyID: "key-1",
                                    privateKey: { pemText }, recorder: recorder, now: { time.now })
         client = ABM.Client(service: service, tokens: tokens, recorder: recorder, hints: hints,
-                            sleep: { try await time.sleep($0) }, random: { 0 }, now: { time.now })
+                            sleep: { try await time.sleep($0) }, random: { 0 }, now: { time.now },
+                            commandsUnderTests: commands)
     }
 
     /// A rig for an organization no other test uses (what JTKit learns

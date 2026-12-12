@@ -24,9 +24,15 @@ extension ABM {
         /// Apple’s limit on this client’s requests; nil only for a demo organization.
         public let rateLimit: RateLimit?
         private let http: HTTPClient
-        /// Which organization this is, for what is learned about its filter.
-        private let organizationKey: String
+        /// Which organization this is, for what is learned about its filter
+        /// and for `commandDestination`.
+        let organizationKey: String
         private let poller: JamfPlatform.Poller
+        /// Watches a command execution’s status (1.17.0).
+        let commandPoller: JamfPlatform.Poller
+        let sleep: @Sendable (Duration) async throws -> Void
+        /// Whether command executions are refused under tests (1.17.0).
+        let commandsUnderTests: TestRun.CommandPolicy
         private let now: @Sendable () -> Date
 
         /// Records every attempt.
@@ -40,6 +46,10 @@ extension ABM {
         ///     connection goes without it.
         ///   - sleep, random, now: injectable for tests; the activity watch
         ///     uses them too.
+        ///   - commandsUnderTests: under tests, device commands are refused
+        ///     before anything is sent (1.17.0), unless the client is a demo
+        ///     organization’s (no `rateLimit`). Unit tests on a mock server
+        ///     pass `.allowed`.
         public init(
             service: Service,
             tokens: any BearerTokenSource,
@@ -48,11 +58,14 @@ extension ABM {
             rateLimit: RateLimit? = ABM.rateLimit,
             sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
             random: @escaping @Sendable () -> Double = { Double.random(in: 0...1) },
-            now: @escaping @Sendable () -> Date = { Date() }
+            now: @escaping @Sendable () -> Date = { Date() },
+            commandsUnderTests: TestRun.CommandPolicy = .refusedUnderTests()
         ) {
             self.service = service
             self.hints = hints
             self.now = now
+            self.sleep = sleep
+            self.commandsUnderTests = commandsUnderTests
             self.rateLimit = rateLimit
             organizationKey = (tokens as? ABM.TokenProvider).map { "\(service.host)|\($0.clientID)" } ?? UUID().uuidString
             http = HTTPClient(baseURL: service.baseURL, tokens: tokens, recorder: recorder,
@@ -62,13 +75,16 @@ extension ABM {
             let startDate = now()
             poller = JamfPlatform.Poller(policy: ABM.activityWatch, sleep: sleep,
                                          now: { start + .seconds(now().timeIntervalSince(startDate)) })
+            commandPoller = JamfPlatform.Poller(policy: ABM.commandWatch, sleep: sleep,
+                                                now: { start + .seconds(now().timeIntervalSince(startDate)) })
         }
 
         /// An Apple Business or Apple School Manager connection and its private key.
         ///
         /// - Throws: `ABM.APIError.Kind.invalidRequest` for another service.
         public convenience init(connection: Connection, privateKey: @escaping @Sendable () throws -> String,
-                                session: URLSession, log: ActivityLog?, hints: [String] = []) throws {
+                                session: URLSession, log: ActivityLog?, hints: [String] = [],
+                                commandsUnderTests: TestRun.CommandPolicy = .refusedUnderTests()) throws {
             guard let service = Service(connection.service) else {
                 throw ABM.APIError(.invalidRequest("\(connection.service.displayName) isn’t Apple Business or Apple School Manager."))
             }
@@ -76,7 +92,7 @@ extension ABM {
             let tokens = ABM.TokenProvider(service: service, clientID: connection.clientID, keyID: connection.keyID,
                                            privateKey: privateKey, recorder: recorder)
             self.init(service: service, tokens: tokens, recorder: recorder, hints: hints,
-                      rateLimit: ABM.rateLimit(for: connection))
+                      rateLimit: ABM.rateLimit(for: connection), commandsUnderTests: commandsUnderTests)
         }
 
         // MARK: - Devices
@@ -199,8 +215,9 @@ extension ABM {
         }
 
         /// A device’s Activation Lock, or nil when the organization won’t
-        /// say: not in it (404), or Apple’s documented server error for a
-        /// device in an internal state, which isn’t retried or shown.
+        /// say: not in it (404), Apple’s documented server error for a
+        /// device in an internal state, which isn’t retried or shown, or an
+        /// answer without `isLocked` (1.17.0: unknown, no longer “off”).
         public func activationLock(serial: String) async throws -> ActivationLock? {
             guard let serial = Self.lookupSerial(serial) else { return nil }
             let response = try await sendUnlessNotFound(HTTPRequest(path: "v1/orgDevices/\(serial)/activationLockStatus",
@@ -211,7 +228,9 @@ extension ABM {
                 let lockType: String?
             }
             let fields = try decode(Single<Attributes<Fields>>.self, from: response.data).data.attributes
-            return ActivationLock(isLocked: fields.isLocked ?? false, lockType: fields.lockType)
+            // no `isLocked`: Apple didn’t say, so unknown (1.17.0), never “off”
+            guard let isLocked = fields.isLocked else { return nil }
+            return ActivationLock(isLocked: isLocked, lockType: fields.lockType)
         }
 
         /// The ID of the service a device is assigned to; nil when unassigned
@@ -489,7 +508,7 @@ extension ABM {
             }
         }
 
-        private func get(_ path: String, query: [URLQueryItem] = [], recordsBodies: Bool = false) async throws -> Data {
+        func get(_ path: String, query: [URLQueryItem] = [], recordsBodies: Bool = false) async throws -> Data {
             try await send(HTTPRequest(path: path, query: query, recordsBodies: recordsBodies)).data
         }
 
@@ -513,7 +532,7 @@ extension ABM {
             return response
         }
 
-        private func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        func send(_ request: HTTPRequest) async throws -> HTTPResponse {
             let response: HTTPResponse
             do {
                 response = try await http.send(request)

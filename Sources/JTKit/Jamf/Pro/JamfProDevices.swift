@@ -167,6 +167,10 @@ extension JamfPro {
             /// Jamf Pro 11.32’s `lockdownModeEnabled`; nil when Jamf sends
             /// null or nothing (1.15.0).
             public var lockdownModeEnabled: Bool?
+            /// In Lost Mode (`lostModeEnabled`, 1.17.0); nil when Jamf sends
+            /// null or nothing. Only this flag is read: never the Lost Mode
+            /// message or the device’s location.
+            public var lostModeEnabled: Bool? = nil
         }
 
         public var id: String?
@@ -218,7 +222,8 @@ extension JamfPro {
             if let s = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "security") {
                 security = Security(bootstrapTokenEscrowedStatus: s.text("bootstrapTokenEscrowedStatus"),
                                     bootstrapTokenAllowed: s.flag("bootstrapTokenAllowed"),
-                                    lockdownModeEnabled: s.flag("lockdownModeEnabled"))
+                                    lockdownModeEnabled: s.flag("lockdownModeEnabled"),
+                                    lostModeEnabled: s.flag("lostModeEnabled"))
             }
             contentCaching = c.object(ContentCaching.self, "contentCaching")
             if let u = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "userAndLocation") {
@@ -275,6 +280,10 @@ extension JamfPro {
             /// Jamf Pro 11.32’s `lockdownModeEnabled`; nil when Jamf sends
             /// null or nothing (1.15.0).
             public var lockdownModeEnabled: Bool?
+            /// In Lost Mode (`lostModeEnabled`, 1.17.0); nil when Jamf sends
+            /// null or nothing. Only this flag is read: never the Lost Mode
+            /// message or the device’s location.
+            public var lostModeEnabled: Bool? = nil
         }
 
         public struct UserAndLocation: Hashable, Sendable {
@@ -327,7 +336,8 @@ extension JamfPro {
                 security = Security(passcodePresent: s.flag("passcodePresent"), passcodeCompliant: s.flag("passcodeCompliant"),
                                     passcodeCompliantWithProfile: s.flag("passcodeCompliantWithProfile"),
                                     hardwareEncryption: s.number("hardwareEncryption"),
-                                    lockdownModeEnabled: s.flag("lockdownModeEnabled"))
+                                    lockdownModeEnabled: s.flag("lockdownModeEnabled"),
+                                    lostModeEnabled: s.flag("lostModeEnabled"))
             }
             if let u = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: "userAndLocation") {
                 userAndLocation = UserAndLocation(
