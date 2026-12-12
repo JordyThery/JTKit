@@ -93,7 +93,8 @@ public nonisolated final class DemoAppleBusinessServer: DemoServer, @unchecked S
     private var activities: [String: Activity] = [:]
     private var activityTypesValue: [String] = []
     private var requestCountValue = 0
-    private var activationLocks: [String: Bool?] = [:]
+    /// By serial: the lock type when locked, "" when not, nil for no `isLocked`.
+    private var activationLocks: [String: String?] = [:]
     private var managed: [String: Managed] = [:]
     private var executions: [String: Execution] = [:]
     private var commandTypesValue: [String] = []
@@ -133,12 +134,12 @@ public nonisolated final class DemoAppleBusinessServer: DemoServer, @unchecked S
 
     // MARK: Opt-ins (1.17.0)
 
-    /// The Activation Lock Apple reports for a device from now on: true or
-    /// false, or nil for an answer without `isLocked` (unknown). Every other
-    /// device stays as it was (not locked), so apps that don’t call this see
-    /// the same answers as before.
-    public func setActivationLock(_ isLocked: Bool?, serial: String) {
-        lock.withLock { activationLocks[serial.uppercased()] = .some(isLocked) }
+    /// The Activation Lock Apple reports for a device from now on: true
+    /// (with `lockType`, USER or MDM) or false, or nil for an answer without
+    /// `isLocked` (unknown). Every other device stays as it was (not locked),
+    /// so apps that don’t call this see the same answers as before.
+    public func setActivationLock(_ isLocked: Bool?, lockType: String = "USER", serial: String) {
+        lock.withLock { activationLocks[serial.uppercased()] = .some(isLocked.map { $0 ? lockType : "" }) }
     }
 
     /// Adds Apple Business’s built-in device management, for an app that
@@ -157,7 +158,7 @@ public nonisolated final class DemoAppleBusinessServer: DemoServer, @unchecked S
                 managed[device.serial] = Managed(device: device)
             }
             if let iPhone = DemoWorld.builtInDevices.first(where: { $0.family == .iPhone }) {
-                activationLocks[iPhone.serial] = .some(true)
+                activationLocks[iPhone.serial] = .some("USER")
             }
         }
     }
@@ -286,7 +287,7 @@ public nonisolated final class DemoAppleBusinessServer: DemoServer, @unchecked S
         case "activationLockStatus":
             var attributes: [String: Any] = ["isLocked": false, "lockType": "NONE"]
             if let chosen = activationLocks[device.serial] {
-                attributes = chosen.map { $0 ? ["isLocked": true, "lockType": "USER"] : attributes } ?? [:]
+                attributes = chosen.map { $0.isEmpty ? attributes : ["isLocked": true, "lockType": $0] } ?? [:]
             }
             return DemoJSON.response(200, ["data": ["type": "activationLockStatus", "id": device.serial,
                                                     "attributes": attributes]])

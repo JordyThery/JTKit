@@ -43,7 +43,8 @@ unchanged. Demo Mode answers exactly as in 1.16.0 unless an app opts in.
 - Demo Mode, opt-in: `DemoAppleBusinessServer.addBuiltInDeviceManagement()` adds “Contoso Built-in Management” with
   `DemoWorld.builtInDevices` (a Mac, a supervised iPad, a supervised iPhone in Lost Mode and Activation Locked, and a
   Mac that never answers) and answers sends and status reads; commands change these devices until the app quits.
-  `setActivationLock(_:serial:)` sets what Apple reports for one device (nil: no `isLocked`). The demo Jamf Pro reports
+  `setActivationLock(_:lockType:serial:)` sets what Apple reports for one device (USER or MDM; nil: no
+  `isLocked`). The demo Jamf Pro reports
   `lostModeEnabled`, takes the three Lost Mode commands, and has `setLostMode(_:serial:)` and `isInLostMode(serial:)`.
 
 ### Changed

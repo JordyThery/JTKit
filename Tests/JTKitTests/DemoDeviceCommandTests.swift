@@ -80,6 +80,10 @@ struct DemoDeviceCommandTests {
         let device = DemoWorld.devices[1]
         rig.server.setActivationLock(true, serial: device.serial)
         #expect(try await rig.client.activationLock(serial: device.serial)?.isLocked == true)
+        rig.server.setActivationLock(true, lockType: "MDM", serial: device.serial)
+        #expect(try await rig.client.activationLock(serial: device.serial) == ABM.ActivationLock(isLocked: true, lockType: "MDM"))
+        rig.server.setActivationLock(false, serial: device.serial)
+        #expect(try await rig.client.activationLock(serial: device.serial)?.isLocked == false)
         rig.server.setActivationLock(nil, serial: device.serial)
         #expect(try await rig.client.activationLock(serial: device.serial) == nil, "no isLocked: unknown")
         #expect(try await rig.client.activationLock(serial: DemoWorld.devices[2].serial)?.isLocked == false)
