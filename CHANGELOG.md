@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.17.0 (unreleased)
+## 1.17.0 (2026-12-12)
 A minor release. Code that switches over `MDMCommand`, `MDMCommand.Product`, `MDMCommand.Outcome` or
 `MDMCommand.SkipReason` exhaustively needs the new cases (see Added); everything else written for 1.16 compiles
 unchanged. Demo Mode answers exactly as in 1.16.0 unless an app opts in.
