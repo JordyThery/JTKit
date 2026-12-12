@@ -107,19 +107,18 @@ public nonisolated enum DemoWorld {
     }
 
     /// Contoso’s devices in Apple Business’s built-in device management
-    /// (43–46, 1.17.0): a Mac, a supervised iPad, a supervised iPhone in Lost
-    /// Mode and a Mac that never answers. Not in `devices`: only an app that
+    /// (43–45, 1.17.0): a Mac, a supervised iPad that never answers (switched
+    /// off) and a supervised iPhone in Lost Mode. Not in `devices`: only an app that
     /// calls `DemoAppleBusinessServer.addBuiltInDeviceManagement()` sees them.
     public static let builtInDevices: [Device] = {
         let families: [(Family, String, String, String)] = [
             (.mac, "MacBook Air (13-inch, M3, 2024)", "Mac15,12", "MacBook Air"),
             (.iPad, "iPad Air 11-inch (M2)", "iPad14,8", "iPad Air"),
             (.iPhone, "iPhone 16", "iPhone17,3", "iPhone"),
-            (.mac, "Mac mini (2024)", "Mac16,10", "Mac mini"),
         ]
         return families.enumerated().map { index, item in
             let number = devices.count + index + 1
-            let first = ["Pia", "Ravi", "Sofie", "Tomas"][index]
+            let first = ["Pia", "Ravi", "Sofie"][index]
             return Device(number: number, serial: serial(number, item.0), family: item.0, model: item.1,
                           modelIdentifier: item.2, name: "\(first)’s \(item.3)", user: "\(first) Sample",
                           osVersion: "27.0.1", organization: .contoso, appleServerID: builtInServerID, managedBy: nil,

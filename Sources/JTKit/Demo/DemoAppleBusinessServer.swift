@@ -145,8 +145,8 @@ public nonisolated final class DemoAppleBusinessServer: DemoServer, @unchecked S
     /// Adds Apple Business’s built-in device management, for an app that
     /// sends device commands (1.17.0, Apple Business only): a service
     /// "Contoso Built-in Management" with `DemoWorld.builtInDevices` (a Mac,
-    /// a supervised iPad, a supervised iPhone in Lost Mode and Activation
-    /// Locked, and a Mac that never answers). Without it, the organization
+    /// a supervised iPad that never answers, and a supervised iPhone in Lost
+    /// Mode and Activation Locked). Without it, the organization
     /// has no device in built-in management and other apps see the same
     /// answers as before. Commands change these devices until the app quits.
     public func addBuiltInDeviceManagement() {
@@ -439,8 +439,8 @@ extension DemoAppleBusinessServer {
         }
 
         var isSupervised: Bool { !device.isComputer }
-        /// The Mac that never answers (switched off).
-        var answers: Bool { device.number != DemoWorld.builtInDevices.last?.number }
+        /// The iPad never answers (switched off), so “waiting for the device” shows.
+        var answers: Bool { device.family != .iPad }
     }
 
     /// One command execution: what each device will answer, and how often it was read.

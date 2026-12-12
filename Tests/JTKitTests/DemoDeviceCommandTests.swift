@@ -50,14 +50,13 @@ private let builtIn = DemoWorld.builtInDevices
 private var mac: DemoWorld.Device { builtIn[0] }
 private var iPad: DemoWorld.Device { builtIn[1] }
 private var iPhone: DemoWorld.Device { builtIn[2] }
-private var offlineMac: DemoWorld.Device { builtIn[3] }
 
 @MainActor
 @Suite("1.17.0: demo built-in device management")
 struct DemoDeviceCommandTests {
     @Test func theDevicesAreOptIn() async throws {
-        #expect(builtIn.map(\.number) == [43, 44, 45, 46])
-        #expect(builtIn.map(\.family) == [.mac, .iPad, .iPhone, .mac])
+        #expect(builtIn.map(\.number) == [43, 44, 45])
+        #expect(builtIn.map(\.family) == [.mac, .iPad, .iPhone])
         #expect(DemoWorld.devices.count == 42, "other apps see the same devices")
         let plain = DemoAppleRig(builtIn: false)
         #expect(try await plain.client.appleManagedDevices().isEmpty)
@@ -100,11 +99,13 @@ struct DemoDeviceCommandTests {
         #expect(rig.server.commandTypes == ["DEVICE_LOCK", "DEVICE_LOCK"])
     }
 
-    @Test func theOfflineMacNeverAnswers() async throws {
+    @Test func theIPadNeverAnswers() async throws {
         let rig = DemoAppleRig()
-        let result = try await rig.send(.lockComputer, [mac, offlineMac])
-        #expect(result.outcomes.map(\.outcome) == [.acknowledged, .waitingForDevice])
-        #expect(rig.server.isLocked(serial: offlineMac.serial) == false)
+        let result = try await rig.send(.clearPasscode, [iPad])
+        #expect(result.outcomes.map(\.outcome) == [.waitingForDevice])
+        let enable = try await rig.send(.enableLostMode, [iPad], parameters: .init(message: "Call IT"))
+        #expect(enable.outcomes.map(\.outcome) == [.waitingForDevice])
+        #expect(rig.server.isInLostMode(serial: iPad.serial) == false)
     }
 
     @Test func lostModeOnTheDemoDevices() async throws {
@@ -117,9 +118,9 @@ struct DemoDeviceCommandTests {
         let disable = try await rig.send(.disableLostMode, [iPhone])
         #expect(disable.outcomes.map(\.outcome) == [.acknowledged])
         #expect(rig.server.isInLostMode(serial: iPhone.serial) == false)
-        let enable = try await rig.send(.enableLostMode, [iPad], parameters: .init(phoneNumber: "+1 555 0100"))
+        let enable = try await rig.send(.enableLostMode, [iPhone], parameters: .init(phoneNumber: "+1 555 0100"))
         #expect(enable.outcomes.map(\.outcome) == [.acknowledged])
-        #expect(rig.server.isInLostMode(serial: iPad.serial) == true)
+        #expect(rig.server.isInLostMode(serial: iPhone.serial) == true)
     }
 
     @Test func unknownSerialsAreRejected() async throws {
