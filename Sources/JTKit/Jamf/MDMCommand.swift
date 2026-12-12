@@ -914,6 +914,9 @@ extension MDMCommand {
         /// Apple Business’s command executions, for `ABM.Client.checkAgain`
         /// (1.17.0); empty for every other product.
         public var executions: [Execution]
+        /// Apple Business (1.17.0): Stop ended the status watch. Every device
+        /// it was sent to stays sent; `warning` says to use Check Again.
+        public var watchWasStopped = false
 
         public init(command: String, outcomes: [DeviceOutcome], warning: String? = nil, executions: [Execution] = []) {
             self.command = command

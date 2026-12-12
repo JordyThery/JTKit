@@ -29,11 +29,13 @@ unchanged. Demo Mode answers exactly as in 1.16.0 unless an app opts in.
   `approve(…parameters:)`, carried by the approval and never shown in a description. Enable Lost Mode needs a message,
   a phone number or both.
 - **Approvals bound to their destination:** `MDMCommand.Destination`, `Confirmation(…destination:)`,
-  `Approval.destination`, `ABM.Client.commandDestination` and `JamfPlatform.Client.commandDestination`. For Apple
+  `Approval.destination`, `ABM.Client.commandDestination`, `JamfPlatform.Client.commandDestination` and
+  `JamfPro.Client.commandDestination` (all `nonisolated`, so a caller on the main actor reads them without waiting). For Apple
   Business and Lost Mode the approval must name the organization or connection it is sent to, and is used once.
   Approvals made without a destination keep working for Jamf Pro’s other commands.
 - New outcomes: `.acknowledged`, `.waitingForDevice`, `.rejected(String?)`, `.unconfirmed` and `.reported(String)`, with
-  `Outcome.line` and `reachedDevice`; `Result.executions` and `Result.statusSummary`.
+  `Outcome.line` and `reachedDevice`; `Result.executions` and `Result.statusSummary`. `Result.watchWasStopped`: the
+  command was sent and the status watch was stopped (its devices stay waiting for the device); `checkAgain` clears it.
 - `ABM.ManagedDeviceDetail.isSupervised`, `isInLostMode` and `isLocked`.
 - `TestRun.CommandPolicy` and the `commandsUnderTests:` parameter of `ABM.Client`’s initializers: under tests, an Apple
   Business command is refused before anything is sent (`.refusedUnderTests(log:)`, the default), unless a unit test on

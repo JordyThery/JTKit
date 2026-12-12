@@ -339,6 +339,7 @@ extension ABM.Client {
     public func checkAgain(_ result: MDMCommand.Result) async throws -> MDMCommand.Result {
         var updated = result
         updated.warning = nil
+        updated.watchWasStopped = false
         for execution in result.executions {
             let status = try await commandExecution(id: execution.id)
             updated = Self.applying(status, of: execution, to: updated)
@@ -374,6 +375,7 @@ extension ABM.Client {
                 return settled
             }, isDone: { $0 })
         } catch is CancellationError {
+            updated.watchWasStopped = true
             updated.warning = "Stopped while reading the status: \(result.command) was sent. Use Check Again to read it."
         } catch {
             updated.warning = "The status couldn’t be read: \(error.localizedDescription) Use Check Again to read it."

@@ -424,6 +424,7 @@ struct AppleCommandExecutionTests {
         #expect(result.outcomes.map(\.outcome) == [.waitingForDevice])
         #expect(result.sent.count == 1, "never failed: it was sent")
         #expect(result.warning == "Stopped while reading the status: Lock Computer was sent. Use Check Again to read it.")
+        #expect(result.watchWasStopped)
     }
 
     @Test func checkAgainReadsOnce() async throws {

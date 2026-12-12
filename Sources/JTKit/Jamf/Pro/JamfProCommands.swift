@@ -51,7 +51,7 @@ extension JamfPlatform.Client {
 
     /// This connection, for a command’s confirmation (1.17.0): an approval
     /// given for another Jamf Pro or Platform API connection is refused.
-    public var commandDestination: MDMCommand.Destination {
+    public nonisolated var commandDestination: MDMCommand.Destination {
         let scopeKey = switch scope {
         case .environment(let id): "environment:\(id.lowercased())"
         case .legacyTenant(let id): "tenant:\(id.lowercased())"
