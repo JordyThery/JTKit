@@ -688,6 +688,7 @@ Not in the gate: Profile2Blueprint and Blueprint Managed Preferences Editor, arc
 - **Version check at the start of a conversation**, done: `Scripts/check-versions.sh`, run from an app’s folder, compares the JTKit version in its `Package.resolved` with JTKit’s latest tag (with the CHANGELOG entries in between) and, for information, counts the unreleased commits since the app’s latest GitHub release. Each app’s CLAUDE.md runs it at the start of every conversation.
 - **A WATCHLIST.md per app**, done: what the app is waiting for from Apple, Jamf or Microsoft, or must recheck (vendor changes, known exceptions such as a beta’s quirk). CLAUDE.md points to it.
 - **Weekly vendor-update report:** a run outside Xcode that checks Jamf, Microsoft and Apple for API and product changes that affect the apps, and writes a short report.
+- **Checkpoint: Lock Computer for Apple Business back** (asked for by Jordy on 2026-12-16): Lock Computer is off in Checkpoint 2.13.0 (`AppleBusinessCommands.offersLock`). Switch it on, with README, docs and CHANGELOG, only after a hand check through Checkpoint shows where Apple Business keeps the unlock PIN.
 - A "new JTKit app" skill for Xcode’s Claude (in `ClaudeAgentConfig/skills/`): creates a new app in `~/Developer` set up to the standards (About, Settings, updater, connections, activity log, demo mode, release check, CLAUDE.md, LICENSE, .gitignore, build-number script) and adds it to `Apps.xcworkspace`.
 
 ### Open candidates
