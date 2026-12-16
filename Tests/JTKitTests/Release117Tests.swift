@@ -77,7 +77,8 @@ struct Release117RuleTests {
             #expect(!command.applies(to: .mobileDevice, on: .intune), "enabling Lost Mode is Graph beta only")
             #expect(command.intuneRequest(deviceID: "x") == nil)
             #expect(command.privilege(for: .mobileDevice) == .sendMobileDeviceLostModeCommand)
-            #expect(command.privileges(for: .mobileDevice) == [.sendMobileDeviceLostModeCommand])
+            // 1.17.1: v2/mdm/commands also needs View MDM command information
+            #expect(command.privileges(for: .mobileDevice) == [.sendMobileDeviceLostModeCommand, .viewMDMCommandInformation])
         }
         for command in [MDMCommand.blankPush, .renewProfile, .restartMobile, .unmanage, .deleteRecord, .updateInventory] {
             #expect(!command.applies(to: .computer, on: .appleBusiness) && !command.applies(to: .mobileDevice, on: .appleBusiness))
@@ -559,9 +560,10 @@ struct JamfProLostModeTests {
     @Test func enableWithoutMessageOrPhoneSendsNothing() async throws {
         let server = MockServer { _ in .json(201, "[]") }
         let client = try client(server)
-        let result = try await client.send(.enableLostMode, to: [target],
-                                           approval: try approve(.enableLostMode, client, .init(footnote: "only this")))
-        #expect(result.outcomes.map(\.outcome) == [.failed("Enter a message, a phone number or both.")])
+        // the confirmation refuses it before anything is sent
+        #expect(throws: MDMCommand.Refusal.self) {
+            _ = try approve(.enableLostMode, client, .init(footnote: "only this"))
+        }
         #expect(server.requests.isEmpty)
     }
 
