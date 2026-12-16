@@ -77,7 +77,7 @@ public nonisolated enum Redaction {
         "scriptContents", "script_contents", "script_contents_encoded",
         // what a locked or lost device shows (1.17.0): Apple’s command
         // parameters, Jamf Pro’s Lost Mode fields (the location among them)
-        "commandParam", "lostModeMessage", "lostModePhoneNumber", "lostModeFootnote", "lostModeLocation",
+        "commandParam", "lostModeMessage", "lostModePhone", "lostModePhoneNumber", "lostModeFootnote", "lostModeLocation",
         "lost_mode_message", "lost_mode_phone", "lost_mode_footnote", "lost_mode_location",
     ].map { $0.lowercased() })
 

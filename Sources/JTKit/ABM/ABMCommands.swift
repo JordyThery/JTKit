@@ -179,6 +179,24 @@ extension ABM {
         }
     }
 
+    /// Why Apple didn’t accept a command, when it says nothing (1.17.1):
+    /// “Apple Business didn’t accept it: no reason was given. …”. Apple
+    /// answers this way for a device that enrolled only minutes ago, before
+    /// its device details appear.
+    public static let unexplainedRejection = "no reason was given. A device that has only just enrolled can take a few minutes to appear in Apple Business; try again shortly."
+
+    /// Apple’s counts from an answer that has no execution to follow (no ID)
+    /// (1.17.1): Apple answers 201 with no ID, `devicesAccepted` 0 and
+    /// `devicesRejected` the number of devices when it rejects them all.
+    static func uncountedRejection(from data: Data) -> (rejected: Int?, error: String?) {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let attributes = (root["data"] as? [String: Any])?["attributes"] as? [String: Any] else { return (nil, nil) }
+        let rejected = (attributes["devicesRejected"] as? NSNumber)?.intValue
+            ?? (attributes["devicesRejected"] as? String).flatMap(Int.init)
+        let error = (attributes["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return (rejected, error)
+    }
+
     /// Reads a command execution’s answer tolerantly.
     static func commandExecution(from data: Data) -> CommandExecution? {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -328,6 +346,12 @@ extension ABM.Client {
                                                recordsBodies: true))
                 }
                 guard let execution = ABM.commandExecution(from: response.data) else {
+                    // every device rejected, with nothing to follow (1.17.1)
+                    let rejection = ABM.uncountedRejection(from: response.data)
+                    if rejection.rejected == group.count {
+                        for serial in group { setAll(serial, .rejected(rejection.error ?? ABM.unexplainedRejection)) }
+                        continue
+                    }
                     // accepted, but no execution to follow
                     for serial in group { setAll(serial, .sent) }
                     run.warning = "Apple Business accepted \(command.title) but returned no command to follow; check the devices in Apple Business."
@@ -338,7 +362,7 @@ extension ABM.Client {
                                                        devicesRejected: execution.devicesRejected))
                 for serial in group {
                     setAll(serial, execution.devicesRejected == group.count
-                           ? .rejected(execution.error) : .sent)
+                           ? .rejected(execution.error ?? ABM.unexplainedRejection) : .sent)
                 }
             } catch is CancellationError {
                 stoppedBeforeSending = true

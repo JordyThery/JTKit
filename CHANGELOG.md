@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.17.1 (2026-12-16)
+A patch release. Nothing to change in code written for 1.17.0.
+
+### Changed
+- **Jamf Pro’s Lost Mode commands go through `v2/mdm/commands`** (`ENABLE_LOST_MODE` with `lostModeMessage`,
+  `lostModePhone` and `lostModeFootnote`; `DISABLE_LOST_MODE`; `PLAY_LOST_MODE_SOUND`), directly and through the
+  Platform API gateway (`/pro`), one request per device. Nothing depends on the Classic API’s `mobiledevicecommands` any
+  more: Jamf Pro 11.28.0 removed Disable Lost Mode from it, which answered HTTP 400 “Invalid command”. As for Lock, a
+  device needs its management ID (otherwise `SkipReason.noManagementID`), and
+  `MDMCommand.privileges(for:)` now lists “View MDM command information in Jamf Pro API” next to “Send Mobile Device
+  Lost Mode Command”. Enable Lost Mode’s request is still recorded without its contents.
+
+### Fixed
+- **Apple Business commands rejected without a reason:** when Apple answers a command execution with no ID and every
+  device rejected (`devicesAccepted` 0, no error), each device is now `.rejected` instead of `.sent` with the warning
+  “returned no command to follow”. A rejection without Apple’s reason reads `ABM.unexplainedRejection`: “Apple Business
+  didn’t accept it: no reason was given. A device that has only just enrolled can take a few minutes to appear in Apple
+  Business; try again shortly.”
+- Demo Mode: Apple Business answers a command whose devices it all rejects the same way (no ID), Jamf Pro’s Lost Mode
+  commands are answered on `v2/mdm/commands`, and the Classic API answers Disable Lost Mode with “Invalid command”.
+
 ## 1.17.0 (2026-12-12)
 A minor release. Code that switches over `MDMCommand`, `MDMCommand.Product`, `MDMCommand.Outcome` or
 `MDMCommand.SkipReason` exhaustively needs the new cases (see Added); everything else written for 1.16 compiles

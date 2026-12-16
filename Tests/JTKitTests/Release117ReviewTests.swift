@@ -108,7 +108,7 @@ struct Release117ReviewTests {
     }
 
     @Test func jamfProLostModeCanceledInFlightIsNotReportedAsNotSent() async throws {
-        let target = MDMCommand.Target.jamfPro(serial: "ZZTESTPAD001", id: "7", kind: .mobileDevice)
+        let target = MDMCommand.Target.jamfPro(serial: "ZZTESTPAD001", id: "7", kind: .mobileDevice, managementID: "MGMT-7")
         let server = MockServer { _ in throw URLError(.cancelled) }
         let client = try JamfPlatform.Client(baseURL: URL(string: "https://lost.jamfcloud.example")!, scope: .organization,
                                              server: .jamfPro, signIn: .apiClient, tokens: FixedToken("tok"),

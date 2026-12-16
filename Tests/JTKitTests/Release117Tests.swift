@@ -401,8 +401,28 @@ struct AppleCommandExecutionTests {
     @Test func everyDeviceRejected() async throws {
         let rig = AppleRig(Apple.server { isSend($0) ? created(type: "ERASE_DEVICE", accepted: 0, rejected: 1) : nil })
         let result = try await rig.client.send(.wipeComputer, to: [mac], approval: try approve(.wipeComputer, [mac], on: rig.client))
-        #expect(result.outcomes.map(\.outcome) == [.rejected(nil)])
+        #expect(result.outcomes.map(\.outcome) == [.rejected(ABM.unexplainedRejection)])
         #expect(rig.api.filter(isStatus).isEmpty)
+    }
+
+    @Test func everyDeviceRejectedWithoutAnExecutionIsARefusal() async throws {
+        // 1.17.1: Apple's answer for a device enrolled minutes ago: 201, no ID, no reason
+        let rig = AppleRig(Apple.server { isSend($0) ? created("", type: "ENABLE_LOST_MODE", accepted: 0, rejected: 1) : nil })
+        let target = MDMCommand.Target.appleBusiness(serial: "ZZTESTPAD001", kind: .mobileDevice, supervised: true)
+        let result = try await rig.client.send(.disableLostMode, to: [target],
+                                               approval: try approve(.disableLostMode, [target], on: rig.client))
+        #expect(result.outcomes.map(\.outcome) == [.rejected(ABM.unexplainedRejection)])
+        #expect(result.warning == nil && result.executions.isEmpty)
+        #expect(rig.api.filter(isStatus).isEmpty)
+        #expect(MDMCommand.Outcome.rejected(ABM.unexplainedRejection).line
+                == "Apple Business didn’t accept it: no reason was given. A device that has only just enrolled can take a few minutes to appear in Apple Business; try again shortly.")
+    }
+
+    @Test func anAnswerWithoutExecutionThatRejectsNothingStaysSent() async throws {
+        let rig = AppleRig(Apple.server { isSend($0) ? created("", type: "ERASE_DEVICE", accepted: 1, rejected: 0) : nil })
+        let result = try await rig.client.send(.wipeComputer, to: [mac], approval: try approve(.wipeComputer, [mac], on: rig.client))
+        #expect(result.outcomes.map(\.outcome) == [.sent])
+        #expect(result.warning?.contains("returned no command to follow") == true)
     }
 
     @Test func stoppedWhileReadingTheStatusStaysSent() async throws {
@@ -491,7 +511,8 @@ struct AppleCommandExecutionTests {
 @MainActor
 @Suite("1.17.0: Lost Mode on Jamf Pro")
 struct JamfProLostModeTests {
-    private let target = MDMCommand.Target.jamfPro(serial: "ZZTESTPAD001", id: "7", kind: .mobileDevice)
+    private let target = MDMCommand.Target.jamfPro(serial: "ZZTESTPAD001", id: "7", kind: .mobileDevice,
+                                                   managementID: "MGMT-7")
 
     private func client(_ server: MockServer, base: String = "https://lost.jamfcloud.example",
                         log: ActivityLog? = nil) throws -> JamfPlatform.Client {
@@ -508,46 +529,78 @@ struct JamfProLostModeTests {
             .approve(parameters: parameters)
     }
 
-    @Test func enableSendsTheClassicCommandWithEscapedText() async throws {
-        let server = MockServer { _ in .json(201, "<mobile_device_command/>") }
+    private func commandData(_ request: RecordedRequest) throws -> [String: Any] {
+        let object = try #require(try JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+        #expect(object["clientData"] as? [[String: String]] == [["managementId": "MGMT-7"]])
+        return try #require(object["commandData"] as? [String: Any])
+    }
+
+    @Test func enableGoesToTheMDMCommandsWithItsText() async throws {
+        // 1.17.1: v2/mdm/commands, never the Classic API
+        let server = MockServer { _ in .json(201, #"[{"id":"c1","href":"/api/v2/mdm/commands/c1"}]"#) }
         let log = ActivityLog()
         let client = try client(server, log: log)
-        let approval = try approve(.enableLostMode, client, .init(message: "Bring <back> & call", phoneNumber: "555", footnote: "IT's"))
+        let approval = try approve(.enableLostMode, client, .init(message: " Bring <back> & call ", phoneNumber: "555", footnote: "IT's"))
         let result = try await client.send(.enableLostMode, to: [target], approval: approval)
         #expect(result.outcomes.map(\.outcome) == [.sent])
         let request = try #require(server.requests.first)
+        #expect(server.requests.count == 1)
         #expect(request.method == "POST")
-        #expect(request.path == "/JSSResource/mobiledevicecommands/command")
-        #expect(request.bodyString.contains("<command>EnableLostMode</command>"))
-        #expect(request.bodyString.contains("<lost_mode_message>Bring &lt;back&gt; &amp; call</lost_mode_message>"))
-        #expect(request.bodyString.contains("<lost_mode_phone>555</lost_mode_phone>"))
-        #expect(request.bodyString.contains("<lost_mode_footnote>IT&apos;s</lost_mode_footnote>"))
-        #expect(request.bodyString.contains("<mobile_device><id>7</id></mobile_device>"))
+        #expect(request.path == "/api/v2/mdm/commands")
+        let data = try commandData(request)
+        #expect(data["commandType"] as? String == "ENABLE_LOST_MODE")
+        #expect(data["lostModeMessage"] as? String == "Bring <back> & call")
+        #expect(data["lostModePhone"] as? String == "555")
+        #expect(data["lostModeFootnote"] as? String == "IT's")
         #expect(!request.bodyString.contains("DeviceLocation"))
         #expect(!ActivityLogExport.text(log.entries, masked: false).contains("Bring"))
     }
 
-    @Test(arguments: [(MDMCommand.disableLostMode, "DisableLostMode"), (.playLostModeSound, "PlayLostModeSound")])
-    func disableAndPlaySound(command: MDMCommand, name: String) async throws {
-        let server = MockServer { _ in .json(201, "<mobile_device_command/>") }
+    @Test func enableWithoutMessageOrPhoneSendsNothing() async throws {
+        let server = MockServer { _ in .json(201, "[]") }
         let client = try client(server)
-        _ = try await client.send(command, to: [target], approval: try approve(command, client))
-        #expect(server.requests.map(\.path) == ["/JSSResource/mobiledevicecommands/command/\(name)/id/7"])
+        let result = try await client.send(.enableLostMode, to: [target],
+                                           approval: try approve(.enableLostMode, client, .init(footnote: "only this")))
+        #expect(result.outcomes.map(\.outcome) == [.failed("Enter a message, a phone number or both.")])
+        #expect(server.requests.isEmpty)
     }
 
-    @Test func overThePlatformAPIItGoesThroughProclassic() async throws {
-        let server = MockServer { _ in .json(201, "<mobile_device_command/>") }
+    @Test(arguments: [(MDMCommand.disableLostMode, "DISABLE_LOST_MODE"), (.playLostModeSound, "PLAY_LOST_MODE_SOUND")])
+    func disableAndPlaySound(command: MDMCommand, type: String) async throws {
+        let server = MockServer { _ in .json(201, "[]") }
+        let client = try client(server)
+        let result = try await client.send(command, to: [target], approval: try approve(command, client))
+        #expect(result.outcomes.map(\.outcome) == [.sent])
+        #expect(server.requests.map(\.path) == ["/api/v2/mdm/commands"])
+        let data = try commandData(try #require(server.requests.first))
+        #expect(data as NSDictionary == ["commandType": type] as NSDictionary)
+    }
+
+    @Test func aDeviceWithoutManagementIDIsSkipped() {
+        let bare = MDMCommand.Target.jamfPro(serial: "ZZTESTPAD002", id: "8", kind: .mobileDevice)
+        let plan = MDMCommand.disableLostMode.plan(for: [bare], on: .jamfPro)
+        #expect(plan.skipped.map(\.reason) == [.noManagementID])
+    }
+
+    @Test func theLostModePrivilegesIncludeViewingMDMCommands() {
+        for command in [MDMCommand.enableLostMode, .disableLostMode, .playLostModeSound] {
+            #expect(command.privileges(for: .mobileDevice) == [.sendMobileDeviceLostModeCommand, .viewMDMCommandInformation])
+        }
+    }
+
+    @Test func overThePlatformAPIItGoesThroughPro() async throws {
+        let server = MockServer { _ in .json(201, "[]") }
         let client = try JamfPlatform.Client(baseURL: URL(string: "https://us.api.jamfcloud.com")!,
                                              scope: .environment("EEEEEEEE-0000-4000-8000-00000000B117"),
                                              server: .platformAPI, signIn: .apiClient, tokens: FixedToken("tok"),
                                              recorder: RequestRecorder(session: server.session, log: nil, service: "Jamf Pro"),
                                              sleep: { _ in }, random: { 0 })
         _ = try await client.send(.disableLostMode, to: [target], approval: try approve(.disableLostMode, client))
-        #expect(server.requests.map(\.path) == ["/proclassic/mobiledevicecommands/command/DisableLostMode/id/7"])
+        #expect(server.requests.map(\.path) == ["/pro/v2/mdm/commands"])
     }
 
     @Test func anApprovalForAnotherConnectionOrUsedTwiceIsRefused() async throws {
-        let server = MockServer { _ in .json(201, "<mobile_device_command/>") }
+        let server = MockServer { _ in .json(201, "[]") }
         let client = try client(server)
         let other = try self.client(server, base: "https://other.jamfcloud.example")
         let forOther = try approve(.playLostModeSound, other)

@@ -508,6 +508,13 @@ extension DemoAppleBusinessServer {
             results.append((serial, Self.demoAnswer(type, device), device.answers))
         }
         commandTypesValue.append(type)
+        // every device rejected: Apple answers with no execution to follow
+        // (an empty ID) and no reason (1.17.1)
+        if results.isEmpty {
+            return DemoJSON.response(201, ["data": ["type": "mdmCommandExecutions", "id": "",
+                                                    "attributes": ["commandType": type, "channel": "DEVICE",
+                                                                   "devicesAccepted": 0, "devicesRejected": rejected]]])
+        }
         let id = DemoSamples.uuid(0x9000 + executions.count + 1)
         executions[id] = Execution(commandType: type, results: results, accepted: results.count, rejected: rejected)
         return DemoJSON.response(201, ["data": ["type": "mdmCommandExecutions", "id": id,

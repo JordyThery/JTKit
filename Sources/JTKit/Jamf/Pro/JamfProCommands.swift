@@ -12,11 +12,11 @@ import Foundation
 //   success and still name devices it didn’t process.
 // - Clear Passcode: the unlock token is read per device, then sent.
 // - Update Inventory: the Classic API’s mobile device command.
-// - Lost Mode (1.17.0): the Classic API’s mobile device commands
-//   (`mobiledevicecommands`), directly and through the Platform API’s
-//   `/proclassic`. Enable Lost Mode’s message, phone number and footnote go
-//   in an XML body that is never recorded. The device’s location is never
-//   asked for (`DeviceLocation` isn’t sent, and no location field is read).
+// - Lost Mode (1.17.0; 1.17.1: `v2/mdm/commands`, directly and through
+//   the Platform API’s `/pro`), one request per device. Enable Lost Mode’s
+//   message, phone number and footnote are in a body that is never
+//   recorded. The device’s location is never asked for (`DeviceLocation`
+//   isn’t sent, and no location field is read).
 //
 // Commands are never repeated after a server error (they are writes); only a
 // 429 is retried, when nothing was done. The requests that carry a PIN or an
@@ -194,65 +194,46 @@ extension JamfPlatform.Client {
 
     // MARK: Private
 
-    /// One Lost Mode command to one mobile device, through the Classic API.
-    /// Enable Lost Mode leaves Jamf’s `always_enforce_lost_mode` and
-    /// `lost_mode_with_sound` at Jamf’s defaults.
+    /// One Lost Mode command to one mobile device, through `v2/mdm/commands`
+    /// (1.17.1; Jamf Pro 11.28.0 removed Disable Lost Mode from the Classic
+    /// API, which answers “Invalid command”). Enable Lost Mode’s request is
+    /// recorded without contents; Jamf’s enforcement and sound options stay
+    /// at Jamf’s defaults.
     private func lostMode(_ command: MDMCommand, _ target: MDMCommand.Target, parameters: MDMCommand.Parameters) async throws {
-        let id = try JamfPro.validatedIdentifier(target.recordID)
-        let privileges = command.privileges(for: .mobileDevice)
+        let body = try Self.lostModeBody(command, managementID: target.managementID ?? "", parameters: parameters)
+        _ = try await send(HTTPRequest(method: "POST", path: "pro/v2/mdm/commands", body: body,
+                                       withholdsContents: command == .enableLostMode),
+                           privileges: command.privileges(for: .mobileDevice))
+    }
+
+    /// A Lost Mode command being sent (`v2/mdm/commands`).
+    static func isLostModeSend(_ request: URLRequest) -> Bool {
+        request.httpMethod == "POST" && (request.url?.path ?? "").hasSuffix("/v2/mdm/commands")
+    }
+
+    /// The `v2/mdm/commands` body of a Lost Mode command for one device.
+    /// Enable Lost Mode takes a message, a phone number or both (Jamf
+    /// requires one) and an optional footnote (`lostModeMessage`,
+    /// `lostModePhone`, `lostModeFootnote`); the others take nothing.
+    static func lostModeBody(_ command: MDMCommand, managementID: String, parameters: MDMCommand.Parameters) throws -> Data {
+        var data: [String: String]
         switch command {
         case .enableLostMode:
-            let body = try Self.enableLostModeBody(mobileDeviceID: id, parameters: parameters)
-            _ = try await send(HTTPRequest(method: "POST", path: "proclassic/mobiledevicecommands/command", body: body,
-                                           accept: "application/xml", contentType: "application/xml",
-                                           withholdsContents: true),
-                               privileges: privileges)
-        default:
-            let name = command == .disableLostMode ? "DisableLostMode" : "PlayLostModeSound"
-            _ = try await send(HTTPRequest(method: "POST", path: "proclassic/mobiledevicecommands/command/\(name)/id/\(id)",
-                                           accept: "application/xml"),
-                               privileges: privileges)
-        }
-    }
-
-    /// A Lost Mode command being sent (`mobiledevicecommands/command`).
-    static func isLostModeSend(_ request: URLRequest) -> Bool {
-        request.httpMethod == "POST" && (request.url?.path ?? "").contains("/mobiledevicecommands/command")
-    }
-
-    /// The Classic API’s `mobile_device_command` for Enable Lost Mode: a
-    /// message, a phone number or both (Jamf requires one), and an optional
-    /// footnote, XML-escaped.
-    static func enableLostModeBody(mobileDeviceID id: String, parameters: MDMCommand.Parameters) throws -> Data {
-        let kept = parameters.kept(for: .enableLostMode, on: .jamfPro)
-        guard !kept.message.isEmpty || !kept.phoneNumber.isEmpty else {
-            throw MDMCommand.Refusal("Enter a message, a phone number or both.")
-        }
-        var general = "<command>EnableLostMode</command>"
-        if !kept.message.isEmpty { general += "<lost_mode_message>\(xmlEscaped(kept.message))</lost_mode_message>" }
-        if !kept.phoneNumber.isEmpty { general += "<lost_mode_phone>\(xmlEscaped(kept.phoneNumber))</lost_mode_phone>" }
-        if !kept.footnote.isEmpty { general += "<lost_mode_footnote>\(xmlEscaped(kept.footnote))</lost_mode_footnote>" }
-        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><mobile_device_command><general>\(general)</general>"
-            + "<mobile_devices><mobile_device><id>\(xmlEscaped(id))</id></mobile_device></mobile_devices></mobile_device_command>"
-        return Data(xml.utf8)
-    }
-
-    /// Text as XML element content; control characters XML can’t carry are dropped.
-    static func xmlEscaped(_ text: String) -> String {
-        var out = ""
-        for scalar in text.unicodeScalars {
-            switch scalar {
-            case "&": out += "&amp;"
-            case "<": out += "&lt;"
-            case ">": out += "&gt;"
-            case "\"": out += "&quot;"
-            case "'": out += "&apos;"
-            case "\n", "\t": out.unicodeScalars.append(scalar)
-            default:
-                if scalar.value >= 0x20 && scalar.value != 0xFFFE && scalar.value != 0xFFFF { out.unicodeScalars.append(scalar) }
+            let kept = parameters.kept(for: .enableLostMode, on: .jamfPro)
+            guard !kept.message.isEmpty || !kept.phoneNumber.isEmpty else {
+                throw MDMCommand.Refusal("Enter a message, a phone number or both.")
             }
+            data = ["commandType": "ENABLE_LOST_MODE"]
+            if !kept.message.isEmpty { data["lostModeMessage"] = kept.message }
+            if !kept.phoneNumber.isEmpty { data["lostModePhone"] = kept.phoneNumber }
+            if !kept.footnote.isEmpty { data["lostModeFootnote"] = kept.footnote }
+        case .disableLostMode: data = ["commandType": "DISABLE_LOST_MODE"]
+        default: data = ["commandType": "PLAY_LOST_MODE_SOUND"]
         }
-        return out
+        return try JSONSerialization.data(withJSONObject: [
+            "clientData": [["managementId": managementID]],
+            "commandData": data,
+        ] as [String: Any], options: [.sortedKeys])
     }
 
     private static func commandType(_ command: MDMCommand) -> String {

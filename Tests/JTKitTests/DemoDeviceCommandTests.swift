@@ -127,7 +127,9 @@ struct DemoDeviceCommandTests {
         let rig = DemoAppleRig()
         let stranger = DemoWorld.devices[0]
         let result = try await rig.send(.wipeComputer, [stranger])
-        #expect(result.outcomes.map(\.outcome) == [.rejected(nil)])
+        // as Apple answers: no execution to follow, no reason (1.17.1)
+        #expect(result.outcomes.map(\.outcome) == [.rejected(ABM.unexplainedRejection)])
+        #expect(result.executions.isEmpty && result.warning == nil)
     }
 
     @Test func appleSchoolManagerHasNoCommandExecutions() async throws {
@@ -147,7 +149,8 @@ struct DemoDeviceCommandTests {
         let client = try JamfPlatform.Client(connection: source.connection, secret: source.secret,
                                              recorder: RequestRecorder(session: source.session, log: nil), sleep: { _ in })
         let device = try #require(DemoWorld.devices(managedBy: .jamfPro).first { $0.family == .iPad })
-        let target = MDMCommand.Target.jamfPro(serial: device.serial, id: "\(device.number)", kind: .mobileDevice)
+        let target = MDMCommand.Target.jamfPro(serial: device.serial, id: "\(device.number)", kind: .mobileDevice,
+                                               managementID: device.managementID)
         func approval(_ command: MDMCommand, _ parameters: MDMCommand.Parameters = .init()) throws -> MDMCommand.Confirmation.Approval {
             try MDMCommand.Confirmation(command, plan: command.plan(for: [target], on: .jamfPro), on: .jamfPro,
                                         connectionName: "Contoso Jamf Pro (Demo)", destination: client.commandDestination)
@@ -161,7 +164,7 @@ struct DemoDeviceCommandTests {
         _ = try await client.send(.playLostModeSound, to: [target], approval: try approval(.playLostModeSound))
         _ = try await client.send(.disableLostMode, to: [target], approval: try approval(.disableLostMode))
         #expect(demo.isInLostMode(serial: device.serial) == false)
-        #expect(demo.commands.map(\.command) == ["EnableLostMode", "PlayLostModeSound", "DisableLostMode"])
+        #expect(demo.commands.map(\.command) == ["ENABLE_LOST_MODE", "PLAY_LOST_MODE_SOUND", "DISABLE_LOST_MODE"])
         demo.setLostMode(true, serial: device.serial)
         #expect(demo.isInLostMode(serial: device.serial) == true)
     }

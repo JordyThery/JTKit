@@ -306,8 +306,9 @@ public nonisolated final class DemoJamfProServer: DemoServer, @unchecked Sendabl
                 // Jamf Pro takes Enable Lost Mode only with its message, in the XML form
                 return Self.classicError(400, "Enable Lost Mode needs a message or a phone number. (demo mode)")
             }
+            // as Jamf Pro 11.28.0 and later answer (1.17.1)
+            if p[2] == "DisableLostMode" { return Self.classicError(400, "Invalid command") }
             commandsValue.append((p[2], [p[4]]))
-            if p[2] == "DisableLostMode", let number = mobile(p[4]) { records[number]?.lostMode = false }
             return DemoJSON.response(201, ["mobile_device_command": ["command": p[2]]])
         case ("POST", ["mobiledevicecommands", "command"]):
             return xmlCommand(request.body)
@@ -477,6 +478,18 @@ public nonisolated final class DemoJamfProServer: DemoServer, @unchecked Sendabl
         let known = Set(records.values.map(\.device.managementID))
         guard !type.isEmpty, !ids.isEmpty, ids.allSatisfy(known.contains) else {
             return Self.error(400, "INVALID_FIELD", "Unknown management ID", field: "clientData")
+        }
+        // Lost Mode (1.17.1): Enable needs a message or a phone number
+        let data = object["commandData"] as? [String: Any] ?? [:]
+        func text(_ key: String) -> String { ((data[key] as? String) ?? "").trimmingCharacters(in: .whitespaces) }
+        if type == "ENABLE_LOST_MODE", text("lostModeMessage").isEmpty, text("lostModePhone").isEmpty {
+            return Self.error(400, "INVALID_FIELD", "Enable Lost Mode needs a message or a phone number. (demo mode)",
+                              field: "commandData")
+        }
+        if type == "ENABLE_LOST_MODE" || type == "DISABLE_LOST_MODE" {
+            for (number, record) in records where ids.contains(record.device.managementID) && !record.device.isComputer {
+                records[number]?.lostMode = type == "ENABLE_LOST_MODE"
+            }
         }
         commandsValue.append((type, ids))
         return DemoJSON.response(201, ids.enumerated().map { ["id": DemoSamples.uuid(0x9100 + $0.offset), "href": "/api/v2/mdm/commands"] })

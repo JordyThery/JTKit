@@ -281,7 +281,7 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         case .wipeMobile: .sendMobileDeviceRemoteWipeCommand
         case .unmanage: kind == .computer ? .sendComputerUnmanageCommand : .unmanageMobileDevices
         case .deleteRecord: kind == .computer ? .deleteComputers : .deleteMobileDevices
-        // the Classic API’s mobile device commands (1.17.0)
+        // `v2/mdm/commands` (1.17.1; the Classic API until 1.17.0)
         case .enableLostMode, .disableLostMode, .playLostModeSound: .sendMobileDeviceLostModeCommand
         }
     }
@@ -293,8 +293,8 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     ///
     /// - Redeploy Jamf Framework: its own and “Read Computer Check-In”;
     /// - the commands sent through `v2/mdm/commands` (Lock, Restart, Shut
-    ///   Down, Clear Passcode): their own and “View MDM command information
-    ///   in Jamf Pro API”; Clear Passcode also “Read Mobile Devices”, for the
+    ///   Down, Clear Passcode, and from 1.17.1 Lost Mode): their own and
+    ///   “View MDM command information in Jamf Pro API”; Clear Passcode also “Read Mobile Devices”, for the
     ///   unlock token it reads first;
     /// - Blank Push: “View MDM command information in Jamf Pro API” and
     ///   “Send Declarative Management Command” (the DDM sync before it);
@@ -307,12 +307,12 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         let others: [JamfPro.Privilege] = switch self {
         // Jamf Pro’s API description lists both privileges for the redeploy
         case .redeployFramework: [.readComputerCheckIn]
-        case .lockComputer, .lockMobile, .restartComputer, .restartMobile, .shutDownComputer, .shutDownMobile:
+        case .lockComputer, .lockMobile, .restartComputer, .restartMobile, .shutDownComputer, .shutDownMobile,
+             .enableLostMode, .disableLostMode, .playLostModeSound:
             [.viewMDMCommandInformation]
         case .clearPasscode: [.viewMDMCommandInformation, .readMobileDevices]
         case .blankPush: [.sendDeclarativeManagementCommand]
-        case .wipeComputer, .wipeMobile, .renewProfile, .updateInventory, .unmanage, .deleteRecord,
-             .enableLostMode, .disableLostMode, .playLostModeSound: []
+        case .wipeComputer, .wipeMobile, .renewProfile, .updateInventory, .unmanage, .deleteRecord: []
         }
         return [own] + others.filter { $0 != own }
     }
@@ -542,12 +542,13 @@ extension MDMCommand {
             return (target.udid ?? "").isEmpty ? .noUDID : nil
         // Restart and Shut Down Computer go to `v2/mdm/commands` also over
         // the Platform API, so they always need it
-        case .lockComputer, .lockMobile, .clearPasscode, .blankPush, .restartComputer, .shutDownComputer:
+        // Lost Mode too (1.17.1: `v2/mdm/commands`)
+        case .lockComputer, .lockMobile, .clearPasscode, .blankPush, .restartComputer, .shutDownComputer,
+             .enableLostMode, .disableLostMode, .playLostModeSound:
             return (target.managementID ?? "").isEmpty ? .noManagementID : nil
         case .restartMobile, .shutDownMobile:
             return !overPlatformAPI && (target.managementID ?? "").isEmpty ? .noManagementID : nil
-        case .wipeComputer, .wipeMobile, .unmanage, .redeployFramework, .updateInventory, .deleteRecord,
-             .enableLostMode, .disableLostMode, .playLostModeSound:
+        case .wipeComputer, .wipeMobile, .unmanage, .redeployFramework, .updateInventory, .deleteRecord:
             return nil
         }
     }
