@@ -139,8 +139,9 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
         // 1.17.3: Apple Business sets the PIN and shows it only on its own
         // site; a Wipe sent to a locked Mac waits until the PIN is entered
         case .lockComputer: "The Mac locks the next time Apple Business reaches it. Apple Business creates a six-digit unlock PIN, shown only in Apple Business: Devices › Inventory › this Mac, Overview, “Device is locked”. While the Mac is locked it can’t be wiped: a Wipe waits until someone unlocks it with the PIN."
-        // 1.17.2: Apple Business sets a PIN that only its own site shows
-        case .wipeComputer: "All data on the Mac will be erased, and Apple Business no longer manages it. This can’t be undone. Apple Business creates a PIN to unlock the Mac after the erase: Devices › Inventory › this Mac, Overview."
+        // 1.17.2: Apple Business sets a PIN that only its own site shows.
+        // 1.17.3: a wiped Mac needs macOS installed again, locked or not
+        case .wipeComputer: "All data on the Mac will be erased, and Apple Business no longer manages it. This can’t be undone. Apple Business creates a PIN to unlock the Mac after the erase: Devices › Inventory › this Mac, Overview. macOS then has to be installed again before the Mac can be set up."
         case .wipeMobile: "All data on the device will be erased, and Apple Business no longer manages it. This can’t be undone."
         default: nil
         }

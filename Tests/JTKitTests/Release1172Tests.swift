@@ -79,7 +79,8 @@ struct Release1172Tests {
     func wipePIN() {
         let pin = "Apple Business creates a PIN to unlock the Mac after the erase: Devices › Inventory › this Mac, Overview."
         #expect(MDMCommand.wipeComputer.consequence(on: .appleBusiness)
-                == "All data on the Mac will be erased, and Apple Business no longer manages it. This can’t be undone. \(pin)")
+                .hasPrefix("All data on the Mac will be erased, and Apple Business no longer manages it. This can’t be undone. \(pin)"),
+                "1.17.3 adds a sentence after the PIN")
         #expect(!MDMCommand.wipeMobile.consequence(on: .appleBusiness).contains("PIN"))
         #expect(!MDMCommand.wipeComputer.consequence(on: .intune).contains("Apple Business"))
     }

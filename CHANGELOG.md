@@ -10,6 +10,9 @@ A patch release. Nothing to change in code written for 1.17.2.
   Business reaches it. Apple Business creates a six-digit unlock PIN, shown only in Apple Business: Devices › Inventory ›
   this Mac, Overview, “Device is locked”. While the Mac is locked it can’t be wiped: a Wipe waits until someone unlocks
   it with the PIN.”
+- **Wipe Computer through Apple Business** says the Mac needs macOS again: its consequence now ends “macOS then has to be
+  installed again before the Mac can be set up.”, after the PIN sentence. A Mac wiped this way, locked or not, is left
+  without a working macOS.
 
 ### Added
 - `MDMCommand.appleLockPINNote`: “The unlock PIN is in Apple Business, on this Mac’s page.”, for an app’s status line
