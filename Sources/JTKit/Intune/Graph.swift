@@ -37,6 +37,9 @@ public nonisolated enum Graph {
         public let hints: [String]
         private let http: HTTPClient
         private let requestID: @Sendable () -> String
+        /// The tenant, for a command’s confirmation (2.0.0); nil when the
+        /// client was made without one and its token source doesn’t say.
+        public let commandDestination: MDMCommand.Destination?
 
         /// Records every attempt; also for requests that don’t go to Graph,
         /// such as Intune Deployer’s uploads to Azure Storage.
@@ -48,12 +51,17 @@ public nonisolated enum Graph {
         ///   - access: how it signs in, which decides who grants a missing
         ///     permission.
         ///   - recorder: usually `Graph.recorder(session:log:connection:)`.
+        ///   - tenantID: the tenant it works in (2.0.0), which ties a command’s
+        ///     confirmation to it. Nil: `Graph.TokenProvider`’s tenant; a
+        ///     client without either can’t send a command that needs a
+        ///     confirmation.
         ///   - sleep, random, now, requestID: injectable for tests.
         public init(
             tokens: any BearerTokenSource,
             access: Graph.Access,
             recorder: RequestRecorder,
             hints: [String] = [],
+            tenantID: String? = nil,
             sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
             random: @escaping @Sendable () -> Double = { Double.random(in: 0...1) },
             now: @escaping @Sendable () -> Date = { Date() },
@@ -62,6 +70,8 @@ public nonisolated enum Graph {
             self.access = access
             self.hints = hints
             self.requestID = requestID
+            let tenant = tenantID ?? (tokens as? Graph.TokenProvider)?.tenantID
+            commandDestination = tenant.map { MDMCommand.Destination("intune|\($0.lowercased())") }
             http = HTTPClient(baseURL: Graph.baseURL, tokens: tokens, recorder: recorder,
                               redirects: .sameHostHTTPSOnly, maxConcurrent: Graph.maxConcurrent,
                               sleep: sleep, random: random, now: now)
@@ -89,7 +99,12 @@ public nonisolated enum Graph {
         /// - Parameter path: relative to the version, with or without a query
         ///   (`me?$select=id`), or a whole next-page link.
         public func send(_ method: String, _ path: String, version: Version, body: Data? = nil) async throws -> Data {
-            let repeating: HTTPRequest.Repeating = ["PUT", "PATCH", "DELETE"].contains(method.uppercased()) ? .safe : .standard
+            // a DELETE repeated after it was done answers 404: done (2.0.0)
+            let repeating: HTTPRequest.Repeating = switch method.uppercased() {
+            case "DELETE": .safeNotFoundIsDone
+            case "PUT", "PATCH": .safe
+            default: .standard
+            }
             return try await send(method, path, version: version, body: body, repeating: repeating, recordsBodies: false).data
         }
 

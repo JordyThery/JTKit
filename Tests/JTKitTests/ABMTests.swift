@@ -699,7 +699,7 @@ struct ABMRetryTests {
         let rig = AppleRig(Apple.server { $0.path == Apple.tokenPath ? nil : MockResponse(status: 429, body: Data()) })
         let error = await appleError {
             if method == "GET" { _ = try await rig.client.mdmServers() }
-            else { _ = try await rig.client.submit(try ABM.Activity(.release, serials: ["A"])) }
+            else { _ = try await rig.client.submitConfirmed(try ABM.Activity(.release, serials: ["A"])) }
         }
         #expect(rig.api.count == 4)
         #expect(rig.time.waits == [5, 15, 45])
@@ -709,7 +709,7 @@ struct ABMRetryTests {
     @Test("A write isn’t repeated after a server error or a dropped connection; a read is")
     func writesNotRepeated() async throws {
         let rig = AppleRig(Apple.server { $0.path == Apple.tokenPath ? nil : Apple.error(503) })
-        _ = await appleError { _ = try await rig.client.submit(try ABM.Activity(.release, serials: ["A"])) }
+        _ = await appleError { _ = try await rig.client.submitConfirmed(try ABM.Activity(.release, serials: ["A"])) }
         #expect(rig.api.count == 1)
         _ = await appleError { _ = try await rig.client.mdmServers() }
         #expect(rig.api.count == 5)
@@ -717,7 +717,7 @@ struct ABMRetryTests {
             if request.path == Apple.tokenPath { return .json(200, tokenJSON(Apple.token, expiresIn: 3600)) }
             throw URLError(.networkConnectionLost)
         })
-        _ = await appleError { _ = try await dropped.client.submit(try ABM.Activity(.assign, serials: ["A"], serverID: "S1")) }
+        _ = await appleError { _ = try await dropped.client.submitConfirmed(try ABM.Activity(.assign, serials: ["A"], serverID: "S1")) }
         #expect(dropped.api.count == 1)
     }
 
@@ -877,7 +877,7 @@ struct ABMActivityTests {
     func watched() async throws {
         let rig = AppleRig(Self.activityServer([("IN_PROGRESS", "SUBMITTED"), ("IN_PROGRESS", "PROCESSING"),
                                                 ("COMPLETED", "COMPLETED_WITH_FAILURE")]))
-        let outcome = try await rig.client.perform(try ABM.Activity(.assign, serials: ["A"], serverID: "S1"))
+        let outcome = try await rig.client.performConfirmed(try ABM.Activity(.assign, serials: ["A"], serverID: "S1"))
         #expect(outcome == .partlyFailed)
         #expect(rig.time.waits == [2, 3])
         #expect(rig.api.filter { $0.method == "GET" }.count == 3)
@@ -888,7 +888,7 @@ struct ABMActivityTests {
     @Test("Still in progress after 2 minutes is a warning, not a success")
     func timedOut() async throws {
         let rig = AppleRig(Self.activityServer([("IN_PROGRESS", "PROCESSING")]))
-        let outcome = try await rig.client.perform(try ABM.Activity(.release, serials: ["A"]))
+        let outcome = try await rig.client.performConfirmed(try ABM.Activity(.release, serials: ["A"]))
         #expect(outcome == .stillProcessing)
         #expect(rig.time.waits.reduce(0, +) <= 120.5)
     }
@@ -899,7 +899,7 @@ struct ABMActivityTests {
             if request.path == "/v1/orgDeviceActivities" { return .json(201, #"{"data":{"id":"X1"}}"#) }
             return request.path == "/v1/orgDeviceActivities/X1" ? Apple.error(400) : nil
         })
-        let outcome = try await rig.client.perform(try ABM.Activity(.release, serials: ["A"]))
+        let outcome = try await rig.client.performConfirmed(try ABM.Activity(.release, serials: ["A"]))
         guard case .watchFailed(let reason) = outcome else { Issue.record("not a watch failure: \(outcome)"); return }
         #expect(outcome.isWarning && !outcome.isFailure)
         #expect(outcome.sentence(.business) == "Checking on it failed (\(reason)); check the devices in Apple Business.")

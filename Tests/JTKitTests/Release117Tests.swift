@@ -171,7 +171,7 @@ struct Release117RuleTests {
         log.recordCommand("Lock Computer", outcomes: [.init(target: mac, outcome: .unconfirmed)],
                           service: "Apple Business", connection: "Lab Org")
         #expect(log.entries.last?.isWarning == true && log.entries.last?.isFailure == false)
-        #expect(log.entries.last?.detail == "Lock Computer reached none of the 1 device")
+        #expect(log.entries.last?.detail == "Lock Computer not confirmed for 1 device")
         log.recordCommand("Lock Computer", outcomes: [.init(target: mac, outcome: .rejected("Not managed."))],
                           service: "Apple Business", connection: "Lab Org")
         #expect(log.entries.last?.isFailure == true)
@@ -617,15 +617,22 @@ struct JamfProLostModeTests {
         #expect(server.requests.count == 1)
     }
 
-    @Test func anOlderApprovalWithoutDestinationStillWorksForOtherCommands() async throws {
-        // Jamf Pro’s other commands keep working with approvals made as before 1.17.0
+    @Test func anApprovalWithoutDestinationIsRefusedForEveryCommandThatNeedsOne() async throws {
+        // 2.0.0: Wipe and the other commands that need a confirmation are tied
+        // to their connection too, as Lost Mode was from 1.17.0
         let server = MockServer { _ in .json(201, "{}") }
         let client = try client(server)
         let wipe = MDMCommand.Target.jamfPro(serial: "ZZTESTPAD001", id: "7", kind: .mobileDevice)
-        let approval = try MDMCommand.Confirmation(.wipeMobile, plan: MDMCommand.wipeMobile.plan(for: [wipe], on: .jamfPro),
-                                                   on: .jamfPro, connectionName: "Lab Jamf").approve()
-        let result = try await client.send(.wipeMobile, to: [wipe], approval: approval)
-        #expect(result.outcomes.map(\.outcome) == [.sent])
+        let plan = MDMCommand.wipeMobile.plan(for: [wipe], on: .jamfPro)
+        let unbound = try MDMCommand.Confirmation(.wipeMobile, plan: plan, on: .jamfPro, connectionName: "Lab Jamf").approve()
+        #expect(await refusal { _ = try await client.send(.wipeMobile, to: [wipe], approval: unbound) }
+                == "The confirmation doesn’t say which organization or connection it is for. Nothing was sent.")
+        let bound = try MDMCommand.Confirmation(.wipeMobile, plan: plan, on: .jamfPro, connectionName: "Lab Jamf",
+                                                destination: client.commandDestination).approve()
+        #expect(try await client.send(.wipeMobile, to: [wipe], approval: bound).outcomes.map(\.outcome) == [.sent])
+        #expect(await refusal { _ = try await client.send(.wipeMobile, to: [wipe], approval: bound) }
+                == "This confirmation was already used. Confirm the command again to send it. Nothing was sent.")
+        #expect(server.requests.count == 1)
     }
 
     @Test func theLostModeFlagIsReadAndTheLocationNever() throws {

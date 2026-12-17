@@ -391,8 +391,8 @@ struct JamfProCommandSendingTests {
     func deletes() async throws {
         let server = commandServer()
         let client = try gateway(server)
-        try await client.deleteComputer(id: "7")
-        try await client.deleteMobileDevice(id: "12")
+        try await client.deleteComputerConfirmed(id: "7")
+        try await client.deleteMobileDeviceConfirmed(id: "12")
         #expect(server.requests.map(\.method) == ["DELETE", "DELETE"])
         #expect(server.requests.map(\.path) == ["/pro/v4/computers-inventory/7", "/proclassic/mobiledevices/id/12"])
     }
@@ -465,7 +465,7 @@ struct CommandEntryTests {
         log.recordCommand("Wipe Device", outcomes: [.init(target: iPad, outcome: .failed("HTTP 500"))], service: "Jamf Pro", connection: nil)
         log.recordCommand("Blank Push", outcomes: [.init(target: iPad, outcome: .sent)], failure: "No management IDs.",
                           service: "Jamf Pro", connection: nil)
-        #expect(log.entries.map(\.detail) == ["Sent Restart Device to 1 device", "Wipe Device reached none of the 1 device",
+        #expect(log.entries.map(\.detail) == ["Sent Restart Device to 1 device", "Wipe Device didn’t reach the device",
                                               "Blank Push failed — No management IDs."])
         #expect(log.entries.map(\.isFailure) == [false, true, true])
         #expect(log.entries[1].note == "ZZTESTIPD002: failed — HTTP 500")
@@ -667,7 +667,7 @@ struct JamfSchoolCommandSendingTests {
     @Test("Move to Trash keeps the trailing slash")
     func trash() async throws {
         let server = MockServer { _ in .json(200, "{}") }
-        try await school(server).trash(udid: "u-1")
+        try await school(server).trashConfirmed(udid: "u-1")
         #expect(server.requests.only?.method == "DELETE")
         #expect(server.requests.only?.url.absoluteString == "https://school.jamfcloud.com/api/devices/u-1/")
         #expect(RequestPath.isSafe("api/devices/u-1/"))
@@ -713,9 +713,10 @@ extension Array {
 @Suite("Commands that can’t be undone take an answered confirmation")
 struct MDMCommandApprovalTests {
     private func approval(_ command: MDMCommand, _ targets: [MDMCommand.Target], on product: MDMCommand.Product,
-                          typed: String = "", pin: String = "") throws -> MDMCommand.Confirmation.Approval {
+                          typed: String = "", pin: String = "",
+                          destination: MDMCommand.Destination? = nil) throws -> MDMCommand.Confirmation.Approval {
         let confirmation = MDMCommand.Confirmation(command, plan: command.plan(for: targets, on: product), on: product,
-                                                   connectionName: "Lab")
+                                                   connectionName: "Lab", destination: destination)
         return try confirmation.approve(typedCount: typed, pin: pin, pinAgain: pin)
     }
 
@@ -757,11 +758,11 @@ struct MDMCommandApprovalTests {
         let server = commandServer()
         let client = try direct(server)
         await #expect(throws: MDMCommand.Refusal.self) { _ = try await client.send(.wipeMobile, to: [iPad], approval: nil) }
-        let unmanage = try approval(.unmanage, [iPad], on: .jamfPro)
+        let unmanage = try approval(.unmanage, [iPad], on: .jamfPro, destination: client.commandDestination)
         await #expect(throws: MDMCommand.Refusal.self) { _ = try await client.send(.wipeMobile, to: [iPad], approval: unmanage) }
-        let one = try approval(.wipeMobile, [iPad], on: .jamfPro)
+        let one = try approval(.wipeMobile, [iPad], on: .jamfPro, destination: client.commandDestination)
         await #expect(throws: MDMCommand.Refusal.self) { _ = try await client.send(.wipeMobile, to: [iPad, iPadWithoutID], approval: one) }
-        let onSchool = try approval(.wipeMobile, [iPad], on: .jamfSchool)
+        let onSchool = try approval(.wipeMobile, [iPad], on: .jamfSchool, destination: client.commandDestination)
         await #expect(throws: MDMCommand.Refusal.self) { _ = try await client.send(.wipeMobile, to: [iPad], approval: onSchool) }
         #expect(server.requests.isEmpty)
 
@@ -776,7 +777,7 @@ struct MDMCommandApprovalTests {
         let client = try direct(server)
         await #expect(throws: MDMCommand.Refusal.self) { _ = try await client.send(.lockComputer, to: [mac], approval: nil) }
         #expect(server.requests.isEmpty)
-        let lock = try approval(.lockComputer, [mac], on: .jamfPro, pin: "246813")
+        let lock = try approval(.lockComputer, [mac], on: .jamfPro, pin: "246813", destination: client.commandDestination)
         #expect(try await client.send(.lockComputer, to: [mac], approval: lock).sent == [mac])
         let sent = try #require(server.requests.last { $0.method == "POST" })
         #expect(String(decoding: sent.body, as: UTF8.self).contains("246813"))
@@ -789,10 +790,12 @@ struct MDMCommandApprovalTests {
         let device = MDMCommand.Target(serial: "ZZTESTIPD002", recordID: "00008103-001A2C3E0C38001E", kind: .mobileDevice)
         await #expect(throws: MDMCommand.Refusal.self) { _ = try await client.send(.unmanage, to: [device], approval: nil) }
         await #expect(throws: MDMCommand.Refusal.self) {
-            _ = try await client.send(.unmanage, to: [device], approval: try approval(.unmanage, [device], on: .jamfPro))
+            _ = try await client.send(.unmanage, to: [device], approval: try approval(.unmanage, [device], on: .jamfPro,
+                                                                                    destination: client.commandDestination))
         }
         #expect(server.requests.isEmpty)
-        #expect(try await client.send(.unmanage, to: [device], approval: try approval(.unmanage, [device], on: .jamfSchool)).sent == [device])
+        #expect(try await client.send(.unmanage, to: [device], approval: try approval(.unmanage, [device], on: .jamfSchool,
+                                                                                    destination: client.commandDestination)).sent == [device])
         #expect(try await client.send(.restartMobile, to: [device], approval: nil).sent == [device])
     }
 }

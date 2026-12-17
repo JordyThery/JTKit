@@ -9,7 +9,7 @@ import JTKitTestSupport
 private func intuneClient(_ server: MockServer, log: ActivityLog = ActivityLog(), sleeps: SleepLog = SleepLog()) -> Graph.Client {
     Graph.Client(tokens: FixedToken("tok"), access: .application,
                  recorder: Graph.recorder(session: server.session, log: log, connection: "Contoso"),
-                 sleep: { try await sleeps.sleep($0) }, random: { 0 })
+                 tenantID: "contoso.example", sleep: { try await sleeps.sleep($0) }, random: { 0 })
 }
 
 private func page(_ items: [String], next: String? = nil) -> MockResponse {
@@ -275,7 +275,8 @@ struct IntuneCommandTests {
         let client = intuneClient(server)
         let devices = [target("i-1"), target("i-2")]
         func approval(_ command: MDMCommand, _ targets: [MDMCommand.Target], on product: MDMCommand.Product = .intune) throws -> MDMCommand.Confirmation.Approval {
-            try MDMCommand.Confirmation(command, plan: command.plan(for: targets, on: product), on: product, connectionName: "Contoso")
+            try MDMCommand.Confirmation(command, plan: command.plan(for: targets, on: product), on: product, connectionName: "Contoso",
+                                        destination: client.commandDestination)
                 .approve(typedCount: "\(targets.count)")
         }
         await #expect(throws: MDMCommand.Refusal.self) { _ = try await client.send(.wipeMobile, to: devices, approval: nil) }

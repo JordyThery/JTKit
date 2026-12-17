@@ -261,7 +261,7 @@ struct DemoJamfProServerTests {
         #expect(try await client.computers(serials: [mac.serial]).records[mac.serial]?.general?.assetTag == "CT-NEW")
         #expect(sent(try await client.sendConfirmed(.unmanage, to: [target(iPad)])))
         #expect(demo.jamfProServer.isManaged(serial: iPad.serial) == false)
-        try await client.deleteComputer(id: "\(mac.number)")
+        try await client.deleteComputerConfirmed(id: "\(mac.number)")
         #expect(try await client.computers(serials: [mac.serial]).records.isEmpty)
 
         let other = DemoWorld.devices(managedBy: .jamfPro).filter(\.isComputer)[1]
@@ -306,7 +306,7 @@ struct DemoJamfSchoolServerTests {
         #expect(demo.jamfSchoolServer.assetTag(serial: device.serial) == "CA-7")
         _ = try await client.move(udids: [device.udid], toLocation: "2")
         #expect(demo.jamfSchoolServer.location(serial: device.serial) == 2)
-        try await client.trash(udid: device.udid)
+        try await client.trashConfirmed(udid: device.udid)
         #expect(try await client.fleet()[device.serial]?.inTrash == true)
     }
 }
@@ -398,13 +398,13 @@ struct DemoAppleBusinessServerTests {
         let client = try apple(demo)
         let iPad = DemoWorld.unassigned[0]
         let assign = try ABM.Activity(.assign, serials: [iPad.serial], serverID: DemoWorld.jamfProServerID)
-        let id = try await client.submit(assign)
+        let id = try await client.submitConfirmed(assign)
         #expect(try await client.activityStatus(id: try #require(id)).status == "IN_PROGRESS")
         #expect(try await client.watch(activityID: id) == .completed)
         #expect(try await client.assignedServerID(serial: iPad.serial) == DemoWorld.jamfProServerID)
 
         let release = try ABM.Activity(.release, serials: [DemoWorld.missingFromIntune[0].serial])
-        let outcome = try await client.perform(release)
+        let outcome = try await client.performConfirmed(release)
         #expect(outcome == .completed)
         #expect(demo.appleBusinessServer.isReleased(serial: DemoWorld.missingFromIntune[0].serial))
         #expect(demo.appleBusinessServer.activityTypes == ["ASSIGN_DEVICES", "RELEASE_DEVICES"])

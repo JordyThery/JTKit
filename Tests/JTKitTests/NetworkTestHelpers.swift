@@ -89,10 +89,10 @@ extension MDMCommand {
     /// count, the PIN twice), or nil for a command that needs none: what an
     /// app passes as `approval`.
     func answered(for targets: [Target], on product: Product, overPlatformAPI: Bool = false,
-                  pin: String = "") throws -> Confirmation.Approval? {
+                  pin: String = "", destination: Destination? = nil) throws -> Confirmation.Approval? {
         guard needsApproval(on: product) else { return nil }
         let confirmation = Confirmation(self, plan: plan(for: targets, on: product, overPlatformAPI: overPlatformAPI),
-                                        on: product, connectionName: "Lab")
+                                        on: product, connectionName: "Lab", destination: destination)
         return try confirmation.approve(typedCount: confirmation.typedCount.map(String.init) ?? "", pin: pin, pinAgain: pin)
     }
 }
@@ -100,29 +100,74 @@ extension MDMCommand {
 extension JamfPlatform.Client {
     /// Sends a command after answering its confirmation, as an app does.
     func sendConfirmed(_ command: MDMCommand, to targets: [MDMCommand.Target], pin: String = "") async throws -> MDMCommand.Result {
-        let approval = try command.answered(for: targets, on: .jamfPro, overPlatformAPI: server == .platformAPI, pin: pin)
+        let approval = try command.answered(for: targets, on: .jamfPro, overPlatformAPI: server == .platformAPI, pin: pin,
+                                            destination: commandDestination)
         return try await send(command, to: targets, approval: approval)
+    }
+
+    /// Deletes a record after answering its confirmation, as an app does;
+    /// `.allowed` under tests (a mock server or a demo network).
+    func deleteComputerConfirmed(id: String) async throws {
+        try await deleteComputer(id: id, approval: try MDMCommand.ConfirmedAction.deleteJamfProRecords.answered(destination: commandDestination),
+                                 underTests: .allowed)
+    }
+
+    func deleteMobileDeviceConfirmed(id: String) async throws {
+        try await deleteMobileDevice(id: id, approval: try MDMCommand.ConfirmedAction.deleteJamfProRecords.answered(destination: commandDestination),
+                                     underTests: .allowed)
+    }
+}
+
+extension MDMCommand.ConfirmedAction {
+    /// The answered confirmation of this action for `count` items, as an app makes it.
+    func answered(count: Int = 1, destination: MDMCommand.Destination?) throws -> MDMCommand.Confirmation.Approval {
+        try MDMCommand.Confirmation(action: title, subject: nil, count: count, message: "", irreversible: false,
+                                    connectionName: "Lab", isDestructive: true)
+            .confirming(self, destination: destination).approve()
+    }
+}
+
+extension ABM.Client {
+    /// Sends a write after answering its confirmation, as an app does.
+    func submitConfirmed(_ activity: ABM.Activity) async throws -> String? {
+        try await submit(activity, approval: try MDMCommand.ConfirmedAction.apple(activity.type)
+            .answered(count: activity.serials.count, destination: commandDestination))
+    }
+
+    func performConfirmed(_ activity: ABM.Activity) async throws -> ABM.ActivityOutcome {
+        try await perform(activity, approval: try MDMCommand.ConfirmedAction.apple(activity.type)
+            .answered(count: activity.serials.count, destination: commandDestination))
     }
 }
 
 extension JamfSchool.Client {
     /// Sends a command after answering its confirmation, as an app does.
     func sendConfirmed(_ command: MDMCommand, to targets: [MDMCommand.Target]) async throws -> MDMCommand.Result {
-        try await send(command, to: targets, approval: try command.answered(for: targets, on: .jamfSchool))
+        try await send(command, to: targets, approval: try command.answered(for: targets, on: .jamfSchool,
+                                                                             destination: commandDestination))
+    }
+
+    /// Moves a record to the trash after answering its confirmation.
+    func trashConfirmed(udid: String) async throws {
+        try await trash(udid: udid, approval: try MDMCommand.ConfirmedAction.moveToTrash.answered(destination: commandDestination),
+                        underTests: .allowed)
     }
 }
 
 extension Graph.Client {
     /// Sends a command after answering its confirmation, as an app does.
     func sendConfirmed(_ command: MDMCommand, to targets: [MDMCommand.Target]) async throws -> MDMCommand.Result {
-        try await send(command, to: targets, approval: try command.answered(for: targets, on: .intune))
+        try await send(command, to: targets, approval: try command.answered(for: targets, on: .intune,
+                                                                             destination: commandDestination))
     }
 
     /// Sends a command to one device after answering its confirmation.
     func performConfirmed(_ command: MDMCommand, intuneDeviceID id: String) async throws {
         let device = [MDMCommand.Target(serial: "S1", recordID: id, kind: .computer),
                       MDMCommand.Target(serial: "S2", recordID: id, kind: .mobileDevice)]
-        let approval = command.intuneRequest(deviceID: "") == nil ? nil : try command.answered(for: device, on: .intune)
+        let approval = command.intuneRequest(deviceID: "") == nil ? nil
+            : try command.answered(for: Array(device.filter { command.applies(to: $0.kind, on: .intune) }.prefix(1)), on: .intune,
+                                   destination: commandDestination)
         try await perform(command, intuneDeviceID: id, approval: approval)
     }
 }

@@ -39,6 +39,9 @@ extension JamfPlatform {
         /// The recorder under the client, for the few requests that don’t go
         /// through it (e.g. images on another host).
         public var recorder: RequestRecorder { http.recorder }
+        /// A demo network’s session (2.0.0): its writes are answered inside
+        /// the app, so they aren’t refused under tests.
+        var isDemoSession: Bool { DemoBoundary.isDemoSession(http.recorder.session) }
         private let tokens: any BearerTokenSource
         private let hints: @Sendable (JamfPlatform.APIError) -> [String]
         /// Tests only: told the path, method and privileges of every request,

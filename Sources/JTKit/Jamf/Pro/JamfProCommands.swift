@@ -78,11 +78,12 @@ extension JamfPlatform.Client {
             }
         }
 
-        var run = CommandRun(targets: targets, command: command.title)
+        var run = CommandRun(targets: targets, command: command.title, product: .jamfPro)
         for skip in plan.skipped { run.set(skip.target, .skipped(skip.reason)) }
 
-        // Stopped during a wait: what was sent stays sent, the rest is
-        // "not sent, stopped", never thrown away as a whole.
+        // Stopped during a wait: what was sent stays sent, a request canceled
+        // on its way "may have been sent", the rest is "not sent, stopped",
+        // never thrown away as a whole.
         do {
             try await sendEach(command, plan.receiving, pin: pin, notifyingUser: notifyingUser,
                                overPlatformAPI: overPlatformAPI, parameters: parameters, &run)
@@ -97,20 +98,11 @@ extension JamfPlatform.Client {
         switch command {
         case .enableLostMode, .disableLostMode, .playLostModeSound:
             for target in receiving {
-                // whether the request left the Mac, when it is canceled
-                let dispatch = RequestDispatch(matching: Self.isLostModeSend)
-                do {
-                    try await run.each(target) {
-                        try await RequestDispatch.$current.withValue(dispatch) {
-                            try await lostMode(command, target, parameters: parameters)
-                        }
-                        return .sent
-                    }
-                } catch is CancellationError {
-                    // canceled in flight: Jamf Pro may have queued it, so it
-                    // is never reported as not sent
-                    if dispatch.inFlight { run.set(target, .failed(MDMCommand.jamfProUnconfirmedMessage)) }
-                    throw CancellationError()
+                // canceled in flight: Jamf Pro may have queued it, so it is
+                // never reported as not sent (`CommandRun.each`)
+                try await run.each(target) {
+                    try await lostMode(command, target, parameters: parameters)
+                    return .sent
                 }
             }
         case .deleteRecord:
@@ -165,8 +157,10 @@ extension JamfPlatform.Client {
                 // sent only when asked: without it the Mac restarts at once
                 if command == .restartComputer && notifyingUser { data["notifyUser"] = true }
                 do {
-                    try await modernCommand(data, managementIDs: batch.compactMap(\.managementID),
-                                            privilege: command.privilege(for: kind))
+                    try await run.batch(batch) {
+                        try await modernCommand(data, managementIDs: batch.compactMap(\.managementID),
+                                                privilege: command.privilege(for: kind))
+                    }
                     for target in batch { run.set(target, .sent) }
                 } catch is CancellationError {
                     throw CancellationError()
@@ -179,17 +173,42 @@ extension JamfPlatform.Client {
 
     /// Deletes a computer’s record (`v4/computers-inventory/{id}`). Can’t be
     /// undone. Needs “Delete Computers”.
-    public func deleteComputer(id: String) async throws {
-        _ = try await send(HTTPRequest(method: "DELETE", path: "pro/v4/computers-inventory/\(JamfPlatform.pathSegment(id))"),
-                                   privilege: .deleteComputers)
+    ///
+    /// - Parameters:
+    ///   - approval: the answered confirmation (2.0.0), made with
+    ///     `confirming(.deleteJamfProRecords, destination: commandDestination)`.
+    ///     It covers `deviceCount` records, each once.
+    ///   - underTests: refused under tests (2.0.0), except on a demo session;
+    ///     `.allowed` for a mock server or a live check’s guarded network.
+    /// - Throws: `MDMCommand.Refusal` without a matching approval, and
+    ///   `TestRun.Refusal` under tests; nothing is sent.
+    public func deleteComputer(id: String, approval: MDMCommand.Confirmation.Approval?,
+                               underTests: TestRun.CommandPolicy = .refusedUnderTests()) async throws {
+        try checkRecordDelete("computer", id: id, approval: approval, underTests: underTests)
+        _ = try await send(HTTPRequest(method: "DELETE", path: "pro/v4/computers-inventory/\(JamfPlatform.pathSegment(id))",
+                                       repeating: .safeNotFoundIsDone),
+                           privilege: .deleteComputers)
     }
 
     /// Deletes a mobile device’s record, through the Classic API (Jamf Pro
     /// has no other way). Can’t be undone. Needs “Delete Mobile Devices”.
-    public func deleteMobileDevice(id: String) async throws {
+    /// Approval and refusal under tests as `deleteComputer(id:approval:underTests:)`.
+    public func deleteMobileDevice(id: String, approval: MDMCommand.Confirmation.Approval?,
+                                   underTests: TestRun.CommandPolicy = .refusedUnderTests()) async throws {
+        try checkRecordDelete("mobile device", id: id, approval: approval, underTests: underTests)
         _ = try await send(HTTPRequest(method: "DELETE", path: JamfClassic.path("mobiledevices", id: id),
-                                               accept: "application/json"),
-                                   privilege: .deleteMobileDevices)
+                                       accept: "application/json", repeating: .safeNotFoundIsDone),
+                           privilege: .deleteMobileDevices)
+    }
+
+    private func checkRecordDelete(_ kind: String, id: String, approval: MDMCommand.Confirmation.Approval?,
+                                   underTests: TestRun.CommandPolicy) throws {
+        if underTests.refuses && !isDemoSession {
+            underTests.log?.record("Jamf Pro Delete Record (\(kind)): DELETE \(baseURL.host() ?? "")")
+            throw TestRun.Refusal(TestRun.CommandPolicy.recordRefusal)
+        }
+        try MDMCommand.ConfirmedAction.deleteJamfProRecords.check(approval, destination: commandDestination,
+                                                                  item: "\(kind):\(id)")
     }
 
     // MARK: Private
@@ -307,8 +326,12 @@ extension JamfPlatform.Client {
         }
         do {
             let body = try JSONSerialization.data(withJSONObject: ["udids": receiving.compactMap(\.udid)])
-            let response = try await send(HTTPRequest(method: "POST", path: "pro/v1/mdm/renew-profile", body: body),
-                                                  privilege: .sendRenewMDMProfileCommand)
+            var answer: HTTPResponse?
+            try await run.batch(receiving) {
+                answer = try await send(HTTPRequest(method: "POST", path: "pro/v1/mdm/renew-profile", body: body),
+                                        privilege: .sendRenewMDMProfileCommand)
+            }
+            guard let response = answer else { return }
             let skipped = Set(((try? JSONDecoder().decode(Answer.self, from: response.data))?.udidsNotProcessed?.udids ?? [])
                 .map { $0.lowercased() })
             for target in receiving {
@@ -332,8 +355,10 @@ extension JamfPlatform.Client {
         var syncErrors = [String]()
         for id in managementIDs {
             do {
-                _ = try await send(HTTPRequest(method: "POST", path: "pro/v1/ddm/\(JamfPlatform.pathSegment(id))/sync"),
-                                           privilege: .sendDeclarativeManagementCommand)
+                try await run.batch(receiving) {
+                    _ = try await send(HTTPRequest(method: "POST", path: "pro/v1/ddm/\(JamfPlatform.pathSegment(id))/sync"),
+                                       privilege: .sendDeclarativeManagementCommand)
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -344,8 +369,10 @@ extension JamfPlatform.Client {
         var warning: String?
         if !fallback.isEmpty {
             do {
-                try await modernCommand(["commandType": "DEVICE_INFORMATION", "queries": ["DeviceName"]],
-                                        managementIDs: fallback, privilege: .viewMDMCommandInformation)
+                try await run.batch(receiving) {
+                    try await modernCommand(["commandType": "DEVICE_INFORMATION", "queries": ["DeviceName"]],
+                                            managementIDs: fallback, privilege: .viewMDMCommandInformation)
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -355,8 +382,12 @@ extension JamfPlatform.Client {
         struct Answer: Decodable { let errorUuids: [String]? }
         do {
             let body = try JSONSerialization.data(withJSONObject: ["clientManagementIds": managementIDs])
-            let response = try await send(HTTPRequest(method: "POST", path: "pro/v2/mdm/blank-push", body: body),
-                                                  privilege: .viewMDMCommandInformation)
+            var answer: HTTPResponse?
+            try await run.batch(receiving) {
+                answer = try await send(HTTPRequest(method: "POST", path: "pro/v2/mdm/blank-push", body: body),
+                                        privilege: .viewMDMCommandInformation)
+            }
+            guard let response = answer else { return }
             let failed = Set(((try? JSONDecoder().decode(Answer.self, from: response.data))?.errorUuids ?? []).map { $0.lowercased() })
             for target in receiving {
                 run.set(target, failed.contains((target.managementID ?? "").lowercased()) ? .notProcessed : .sent)
@@ -375,12 +406,38 @@ nonisolated struct CommandRun {
     private var targets: [MDMCommand.Target]
     private var outcomes: [MDMCommand.Outcome?]
     private let command: String
+    /// Names the server in "didn’t confirm the command" (2.0.0).
+    private let product: MDMCommand.Product
     var warning: String?
 
-    init(targets: [MDMCommand.Target], command: String) {
+    init(targets: [MDMCommand.Target], command: String, product: MDMCommand.Product) {
         self.targets = targets
         outcomes = Array(repeating: nil, count: targets.count)
         self.command = command
+        self.product = product
+    }
+
+    /// A request that changes something, for `RequestDispatch`: anything but
+    /// a read or a sign-in (whose path ends in `token`).
+    static func isCommandWrite(_ request: URLRequest) -> Bool {
+        let method = (request.httpMethod ?? "GET").uppercased()
+        guard method != "GET", method != "HEAD" else { return false }
+        return !(request.url?.path ?? "").lowercased().hasSuffix("token")
+    }
+
+    /// Runs one request for several devices (2.0.0). Canceled while a write
+    /// was on its way, every one of them "may have been sent": it fails with
+    /// `MDMCommand.unconfirmedMessage(on:)`, never `.skipped(.stopped)`.
+    mutating func batch(_ batch: [MDMCommand.Target], _ body: () async throws -> Void) async throws {
+        let dispatch = RequestDispatch(matching: Self.isCommandWrite)
+        do {
+            try await RequestDispatch.$current.withValue(dispatch) { try await body() }
+        } catch is CancellationError {
+            if dispatch.inFlight {
+                for target in batch { set(target, .failed(MDMCommand.unconfirmedMessage(on: product))) }
+            }
+            throw CancellationError()
+        }
     }
 
     mutating func set(_ target: MDMCommand.Target, _ outcome: MDMCommand.Outcome) {
@@ -398,11 +455,16 @@ nonisolated struct CommandRun {
 
     /// Runs one device’s request; a failure becomes that device’s outcome.
     /// A cancellation goes up to the sender, which keeps what was sent
-    /// (`stopRemaining`).
+    /// (`stopRemaining`). Canceled while a write was on its way (2.0.0), the
+    /// device "may have been sent" it (`MDMCommand.unconfirmedMessage(on:)`),
+    /// never "not sent, stopped".
     mutating func each(_ target: MDMCommand.Target, _ body: () async throws -> MDMCommand.Outcome) async throws {
+        let dispatch = RequestDispatch(matching: Self.isCommandWrite)
         do {
-            set(target, try await body())
+            let outcome = try await RequestDispatch.$current.withValue(dispatch) { try await body() }
+            set(target, outcome)
         } catch is CancellationError {
+            if dispatch.inFlight { set(target, .failed(MDMCommand.unconfirmedMessage(on: product))) }
             throw CancellationError()
         } catch {
             set(target, .failed(error.localizedDescription))

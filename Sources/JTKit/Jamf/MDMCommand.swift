@@ -444,7 +444,9 @@ extension MDMCommand {
         case notSupervised
         /// The run was stopped (a wait before a retry ended with
         /// `RequestWaits.cancelAll()`, or the task canceled) before this
-        /// device’s request was sent (1.3.2).
+        /// device’s request was sent (1.3.2). A request canceled while on its
+        /// way is never this (2.0.0): it fails with
+        /// `MDMCommand.unconfirmedMessage(on:)`.
         case stopped
 
         /// After "SERIAL: ", in results.
@@ -610,10 +612,11 @@ extension MDMCommand {
     }
 
     /// Whether the command’s confirmation is tied to one organization or
-    /// connection and used once (1.17.0): every Apple Business command, and
-    /// Lost Mode everywhere.
+    /// connection and used once: every command that needs a confirmation
+    /// (`needsApproval(on:)`) on every product (2.0.0; 1.17.0: Apple Business
+    /// and Lost Mode only).
     public func needsDestination(on product: Product) -> Bool {
-        product == .appleBusiness || isLostMode
+        product == .appleBusiness || isLostMode || !canBeUndone || needsPIN(on: product)
     }
 
     /// Whether the confirmation names the connection or organization, also
@@ -665,6 +668,10 @@ extension MDMCommand {
         /// The organization or connection it is for (1.17.0); nil when not
         /// tied to one.
         public private(set) var destination: Destination?
+        /// The action it confirms when that isn’t a device command (2.0.0):
+        /// deleting records, Move to Trash, an Apple Business write. Set with
+        /// `confirming(_:destination:)`.
+        public private(set) var action: ConfirmedAction?
         /// Every approval this confirmation gives carries this one identity
         /// (1.17.0), so answering it twice can’t send twice: the second
         /// approval is refused as already used.
@@ -723,6 +730,21 @@ extension MDMCommand {
             self.destination = destination
         }
 
+        /// This confirmation, tied to an action that isn’t a device command
+        /// and to the connection or organization that does it (2.0.0). The
+        /// client doing it (`JamfPlatform.Client.deleteComputer(id:approval:)`,
+        /// `JamfSchool.Client.trash(udid:approval:)`, `ABM.Client.submit(_:approval:)`)
+        /// refuses an approval made without it, for another action or
+        /// destination, or for more items than `deviceCount`.
+        ///
+        /// - Parameter destination: the client’s `commandDestination`.
+        public func confirming(_ action: ConfirmedAction, destination: Destination?) -> Confirmation {
+            var copy = self
+            copy.action = action
+            copy.destination = destination
+            return copy
+        }
+
         /// No device receives it: it is refused, never sent.
         public var isRefused: Bool { deviceCount < 1 }
 
@@ -745,7 +767,7 @@ extension MDMCommand {
                     return "Enter a message, a phone number or both."
                 }
                 if [kept.message, kept.phoneNumber, kept.footnote].contains(where: { $0.count > Parameters.maximumLength }) {
-                    return "Keep each field under \(Parameters.maximumLength) characters."
+                    return "Keep each field to \(Parameters.maximumLength) characters or fewer."
                 }
             }
             if asksPINTwice {
@@ -775,7 +797,7 @@ extension MDMCommand {
             }
             let kept = command.flatMap { command in product.map { parameters.kept(for: command, on: $0) } } ?? Parameters()
             return Approval(command: command, product: product, deviceCount: deviceCount, pin: asksPINTwice ? pin : nil,
-                            destination: destination, parameters: kept, id: approvalID)
+                            destination: destination, parameters: kept, id: approvalID, action: action)
         }
 
         /// A confirmation that was answered, from `approve(...)`. The PIN in
@@ -794,9 +816,12 @@ extension MDMCommand {
             /// The confirmation’s identity: an approval is used once, and so
             /// is every other approval of the same confirmation.
             let id: UUID
+            /// The action it is for when that isn’t a device command (2.0.0).
+            public let action: ConfirmedAction?
 
             fileprivate init(command: MDMCommand?, product: Product?, deviceCount: Int, pin: String?,
-                             destination: Destination? = nil, parameters: Parameters = Parameters(), id: UUID) {
+                             destination: Destination? = nil, parameters: Parameters = Parameters(), id: UUID,
+                             action: ConfirmedAction? = nil) {
                 self.command = command
                 self.product = product
                 self.deviceCount = deviceCount
@@ -804,17 +829,19 @@ extension MDMCommand {
                 self.destination = destination
                 self.parameters = parameters
                 self.id = id
+                self.action = action
             }
 
             public var description: String {
-                "Approval(\(command?.rawValue ?? "no command"), \(deviceCount) device\(deviceCount == 1 ? "" : "s"))"
+                "Approval(\(command?.rawValue ?? action?.key ?? "no command"), \(deviceCount) device\(deviceCount == 1 ? "" : "s"))"
             }
         }
     }
 
     /// Whether sending it on `product` takes a `Confirmation.Approval`: a
     /// command that can’t be undone, or one that takes a PIN, and (1.17.0)
-    /// every Apple Business command and Lost Mode.
+    /// every Apple Business command and Lost Mode. Every one of them is tied
+    /// to its destination and used once (2.0.0).
     public func needsApproval(on product: Product) -> Bool {
         !canBeUndone || needsPIN(on: product) || needsDestination(on: product)
     }
@@ -861,9 +888,79 @@ nonisolated final class UsedApprovals: @unchecked Sendable {
     static let shared = UsedApprovals()
     private let lock = NSLock()
     private var used: Set<UUID> = []
+    private var items: [UUID: Set<String>] = [:]
 
     /// True the first time only.
     func use(_ id: UUID) -> Bool { lock.withLock { used.insert(id).inserted } }
+
+    /// For an approval that covers several items, one request each (2.0.0):
+    /// true the first time for `item`, and only while fewer than `limit`
+    /// items used it.
+    func use(_ id: UUID, item: String, limit: Int) -> Bool {
+        lock.withLock {
+            var taken = items[id, default: []]
+            guard !taken.contains(item), taken.count < limit else { return false }
+            taken.insert(item)
+            items[id] = taken
+            return true
+        }
+    }
+}
+
+// MARK: - Confirmed actions that aren’t commands
+
+extension MDMCommand {
+    /// An action that isn’t a device command but can’t be undone, or changes
+    /// where devices belong, and is done only with its confirmation’s
+    /// approval (2.0.0). See `Confirmation.confirming(_:destination:)`.
+    public struct ConfirmedAction: Sendable, Hashable, CustomStringConvertible {
+        public let key: String
+        /// What the refusal calls it: "Delete Records".
+        public let title: String
+
+        init(key: String, title: String) {
+            self.key = key
+            self.title = title
+        }
+
+        /// Deleting Jamf Pro computer and mobile device records
+        /// (`JamfPlatform.Client.deleteComputer(id:approval:)`,
+        /// `deleteMobileDevice(id:approval:)`).
+        public static let deleteJamfProRecords = ConfirmedAction(key: "jamfpro.delete-records", title: "Delete Records")
+        /// Jamf School’s Move to Trash (`JamfSchool.Client.trash(udid:approval:)`).
+        public static let moveToTrash = ConfirmedAction(key: "jamfschool.trash", title: "Move to Trash")
+
+        /// An Apple Business or Apple School Manager write
+        /// (`ABM.Client.submit(_:approval:)`).
+        public static func apple(_ type: ABM.ActivityType) -> ConfirmedAction {
+            ConfirmedAction(key: "apple.\(type.rawValue)", title: type.title())
+        }
+
+        public var description: String { key }
+
+        /// Refuses unless the approval is for this action at `destination`,
+        /// and `item` is one of at most `deviceCount` items it is used for,
+        /// each once.
+        ///
+        /// - Throws: `MDMCommand.Refusal`; nothing is sent.
+        func check(_ approval: Confirmation.Approval?, destination: Destination?, item: String) throws {
+            guard let approval else {
+                throw Refusal("\(title) needs a confirmation first. Nothing was sent.")
+            }
+            guard approval.action == self else {
+                throw Refusal("The confirmation was for another action. Nothing was sent.")
+            }
+            guard let bound = approval.destination, let destination else {
+                throw Refusal("The confirmation doesn’t say which organization or connection it is for. Nothing was sent.")
+            }
+            guard bound == destination else {
+                throw Refusal("The confirmation was for another organization or connection. Nothing was sent.")
+            }
+            guard UsedApprovals.shared.use(approval.id, item: item, limit: approval.deviceCount) else {
+                throw Refusal("This confirmation was already used for \(approval.deviceCount == 1 ? "its device" : "its \(approval.deviceCount) devices"). Confirm again to go on. Nothing was sent.")
+            }
+        }
+    }
 }
 
 // MARK: - Results
@@ -908,9 +1005,21 @@ extension MDMCommand {
     /// "Apple Business didn’t confirm the command. It may have been sent: …"
     public static let unconfirmedMessage = "Apple Business didn’t confirm the command. It may have been sent: check the device in Apple Business before sending it again."
 
-    /// A Jamf Pro Lost Mode command canceled while its request was on its
-    /// way (1.17.0): reported as a failure with this text, never as not sent.
+    /// A Jamf Pro command canceled while its request was on its way (1.17.0
+    /// for Lost Mode, 2.0.0 for every command): reported as a failure with
+    /// this text, never as not sent.
     public static let jamfProUnconfirmedMessage = "Jamf Pro didn’t confirm the command. It may have been sent: check the device in Jamf Pro before sending it again."
+
+    /// A command canceled while its request was on its way (2.0.0): it may
+    /// have arrived, so the device is never reported as not sent.
+    public static func unconfirmedMessage(on product: Product) -> String {
+        switch product {
+        case .jamfPro: jamfProUnconfirmedMessage
+        case .appleBusiness: unconfirmedMessage
+        case .jamfSchool: "Jamf School didn’t confirm the command. It may have been sent: check the device in Jamf School before sending it again."
+        case .intune: "Intune didn’t confirm the command. It may have been sent: check the device in Intune before sending it again."
+        }
+    }
 
     public struct DeviceOutcome: Sendable, Hashable {
         public var target: Target
@@ -1084,11 +1193,14 @@ extension ActivityLog {
         }
         let sent = outcomes.filter { $0.outcome.reachedDevice }.count
         let stopped = outcomes.filter { $0.outcome == .skipped(.stopped) }.count
+        let unconfirmed = outcomes.filter { $0.outcome == .unconfirmed }.count
         let summary = stopped > 0
             ? "\(title) stopped: \(sent) sent, \(stopped) not sent"
             : sent == outcomes.count
             ? "Sent \(title) to \(Self.devices(sent))"
-            : sent == 0 ? "\(title) reached none of the \(Self.devices(outcomes.count))"
+            : sent == 0 && unconfirmed > 0 ? "\(title) not confirmed for \(Self.devices(unconfirmed))"
+            : sent == 0 ? (outcomes.count == 1 ? "\(title) didn’t reach the device"
+                                               : "\(title) reached none of the \(Self.devices(outcomes.count))")
             : "Sent \(title) to \(sent) of \(Self.devices(outcomes.count))"
         var lines = [String]()
         var failed = false

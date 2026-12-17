@@ -189,7 +189,7 @@ extension Graph.Client {
     ///   command on Intune.
     public func perform(_ command: MDMCommand, intuneDeviceID id: String,
                         approval: MDMCommand.Confirmation.Approval?) async throws {
-        try command.check(approval, on: .intune, receiving: nil)
+        try command.check(approval, on: .intune, receiving: approval == nil ? nil : 1, destination: commandDestination)
         try await performCommand(command, intuneDeviceID: id)
     }
 
@@ -220,7 +220,8 @@ extension Graph.Client {
     public func send(_ command: MDMCommand, to targets: [MDMCommand.Target],
                      approval: MDMCommand.Confirmation.Approval?) async throws -> MDMCommand.Result {
         if command.intuneRequest(deviceID: "") != nil {
-            try command.check(approval, on: .intune, receiving: command.plan(for: targets, on: .intune).receiving.count)
+            try command.check(approval, on: .intune, receiving: command.plan(for: targets, on: .intune).receiving.count,
+                              destination: commandDestination)
         }
         return try await sendCommand(command, to: targets)
     }
@@ -243,12 +244,18 @@ extension Graph.Client {
                 outcomes.append(.init(target: target, outcome: .skipped(.notApplicable(target.kind))))
                 continue
             }
+            // whether the request left the Mac, when it is canceled (2.0.0)
+            let dispatch = RequestDispatch(matching: CommandRun.isCommandWrite)
             do {
-                try await performCommand(command, intuneDeviceID: target.recordID)
+                try await RequestDispatch.$current.withValue(dispatch) {
+                    try await performCommand(command, intuneDeviceID: target.recordID)
+                }
                 outcomes.append(.init(target: target, outcome: .sent))
             } catch is CancellationError {
                 stopped = true
-                outcomes.append(.init(target: target, outcome: .skipped(.stopped)))
+                // canceled on its way: it may have arrived, never "not sent"
+                outcomes.append(.init(target: target, outcome: dispatch.inFlight
+                                      ? .failed(MDMCommand.unconfirmedMessage(on: .intune)) : .skipped(.stopped)))
             } catch {
                 outcomes.append(.init(target: target, outcome: .failed(error.localizedDescription)))
             }

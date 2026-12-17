@@ -20,6 +20,8 @@ extension Graph {
 
         public nonisolated let tokenURL: URL
         public nonisolated let clientID: String
+        /// The tenant ID or domain it signs in to, trimmed (2.0.0).
+        public nonisolated let tenantID: String
         private let secret: @Sendable () throws -> String
         private let recorder: RequestRecorder
         private let refreshMargin: TimeInterval
@@ -77,6 +79,7 @@ extension Graph {
             }
             tokenURL = url
             self.clientID = client
+            self.tenantID = tenant
             self.secret = secret
             self.recorder = recorder
             self.refreshMargin = refreshMargin

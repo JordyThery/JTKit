@@ -403,10 +403,25 @@ extension ABM {
         /// returned none). Never repeated after a server error or a dropped
         /// connection, only after a 429.
         ///
+        /// - Parameter approval: the answered confirmation (2.0.0), from
+        ///   `ActivityType.confirmation(...)` made with
+        ///   `confirming(.apple(type), destination: commandDestination)`, for
+        ///   exactly `activity.serials.count` devices; used once.
         /// - Throws: `ABM.APIError.Kind.invalidRequest` before sending when Apple
         ///   would refuse it (Release in School, no server or deadline, a
-        ///   deadline over 90 days).
-        public func submit(_ activity: Activity) async throws -> String? {
+        ///   deadline over 90 days); `MDMCommand.Refusal` without a matching
+        ///   approval; `TestRun.Refusal` under tests (`commandsUnderTests`),
+        ///   except for a demo organization. Nothing is sent then.
+        public func submit(_ activity: Activity, approval: MDMCommand.Confirmation.Approval?) async throws -> String? {
+            if commandsUnderTests.refuses && !isDemoOrganization {
+                commandsUnderTests.log?.record("\(service.label) \(activity.type.title()): POST \(service.host)/v1/orgDeviceActivities")
+                throw TestRun.Refusal(TestRun.CommandPolicy.appleWriteRefusal)
+            }
+            let action = MDMCommand.ConfirmedAction.apple(activity.type)
+            if let approval, approval.action == action, approval.deviceCount != activity.serials.count {
+                func devices(_ n: Int) -> String { n == 1 ? "1 device" : "\(n) devices" }
+                throw MDMCommand.Refusal("The confirmation was for \(devices(approval.deviceCount)), not \(devices(activity.serials.count)). Nothing was sent.")
+            }
             let body: Data
             do {
                 body = try activity.body(for: service, now: now())
@@ -414,6 +429,9 @@ extension ABM {
                 error.appHints = hints
                 throw error
             }
+            // one use for the whole activity, checked last so a refused
+            // activity doesn’t use it up
+            try action.check(approval, destination: commandDestination, item: "activity")
             let response = try await send(HTTPRequest(method: "POST", path: "v1/orgDeviceActivities", body: body))
             struct Answer: Decodable { let data: Item?; struct Item: Decodable { let id: String } }
             return (try? JSONDecoder().decode(Answer.self, from: response.data))?.data?.id
@@ -452,9 +470,9 @@ extension ABM {
             }
         }
 
-        /// Sends a write and watches it.
-        public func perform(_ activity: Activity) async throws -> ActivityOutcome {
-            try await watch(activityID: try await submit(activity))
+        /// Sends a write and watches it; the approval as for `submit(_:approval:)`.
+        public func perform(_ activity: Activity, approval: MDMCommand.Confirmation.Approval?) async throws -> ActivityOutcome {
+            try await watch(activityID: try await submit(activity, approval: approval))
         }
 
         // MARK: - Lists

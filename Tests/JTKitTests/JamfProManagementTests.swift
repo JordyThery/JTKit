@@ -462,7 +462,7 @@ struct PrivilegeTableTests {
         for command in MDMCommand.allCases {
             _ = try? await client.sendConfirmed(command, to: [mac, iPad], pin: "123456")
         }
-        try? await client.deleteComputer(id: "7")
+        try? await client.deleteComputerConfirmed(id: "7")
         for family in JamfPro.PreStageFamily.allCases {
             _ = try? await client.preStages(family)
             _ = try? await client.preStageScope(family)

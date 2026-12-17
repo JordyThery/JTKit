@@ -94,8 +94,9 @@ public nonisolated enum TestRun {
     }
 
     /// Whether a client refuses device commands under tests (1.17.0): Apple
-    /// Business’s command executions (`ABM.Client`). Lost Mode and every
-    /// other command are refused by the app’s own guards as well.
+    /// Business’s command executions and (2.0.0) its writes (`ABM.Client`),
+    /// Jamf Pro record deletes and Jamf School’s Move to Trash. Lost Mode
+    /// and every other command are refused by the app’s own guards as well.
     public struct CommandPolicy: Sendable {
         /// Refused: nothing is sent, and the attempt is written to `log`.
         public let refuses: Bool
@@ -119,6 +120,12 @@ public nonisolated enum TestRun {
 
         /// "Refused under tests: Apple Business device commands are never sent."
         public static let refusal = "Refused under tests: Apple Business device commands are never sent."
+
+        /// "Refused under tests: device records are never deleted." (2.0.0)
+        public static let recordRefusal = "Refused under tests: device records are never deleted or moved to the trash."
+
+        /// "Refused under tests: Apple Business writes are never sent." (2.0.0)
+        public static let appleWriteRefusal = "Refused under tests: Apple Business and Apple School Manager writes are never sent."
     }
 
     /// A session that sends nothing: every request, a sign-in included, is

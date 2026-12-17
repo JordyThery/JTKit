@@ -41,8 +41,15 @@ extension JamfSchool.Client {
     ///   what was sent, the rest `.skipped(.stopped)` (1.3.2).
     public func send(_ command: MDMCommand, to targets: [MDMCommand.Target],
                      approval: MDMCommand.Confirmation.Approval?) async throws -> MDMCommand.Result {
-        try command.check(approval, on: .jamfSchool, receiving: command.plan(for: targets, on: .jamfSchool).receiving.count)
+        try command.check(approval, on: .jamfSchool, receiving: command.plan(for: targets, on: .jamfSchool).receiving.count,
+                          destination: commandDestination)
         return try await sendCommand(command, to: targets)
+    }
+
+    /// This instance, for a confirmation (2.0.0): an approval given for
+    /// another Jamf School connection is refused.
+    public var commandDestination: MDMCommand.Destination {
+        MDMCommand.Destination("jamfschool|\(baseURL.absoluteString.lowercased())")
     }
 
     private func sendCommand(_ command: MDMCommand, to targets: [MDMCommand.Target]) async throws -> MDMCommand.Result {
@@ -56,7 +63,7 @@ extension JamfSchool.Client {
         default: throw MDMCommand.Refusal("\(command.title) isn’t available in Jamf School.")
         }
         let plan = command.plan(for: targets, on: .jamfSchool)
-        var run = CommandRun(targets: targets, command: command.title)
+        var run = CommandRun(targets: targets, command: command.title, product: .jamfSchool)
         for skip in plan.skipped { run.set(skip.target, .skipped(skip.reason)) }
         do {
             for target in plan.receiving {
@@ -78,8 +85,21 @@ extension JamfSchool.Client {
     /// Moves a device’s record to the trash (`DELETE devices/{udid}/`, with
     /// the trailing slash the API documents). Unlike Jamf Pro’s delete it can
     /// be restored in Jamf School; the device stops being managed.
-    public func trash(udid: String) async throws {
+    ///
+    /// - Parameters:
+    ///   - approval: the answered confirmation (2.0.0), made with
+    ///     `confirming(.moveToTrash, destination: commandDestination)`; it
+    ///     covers `deviceCount` devices, each once.
+    ///   - underTests: refused under tests (2.0.0), except on a demo session;
+    ///     `.allowed` for a mock server.
+    public func trash(udid: String, approval: MDMCommand.Confirmation.Approval?,
+                      underTests: TestRun.CommandPolicy = .refusedUnderTests()) async throws {
         let safe = try Self.validatedUDID(udid)
+        if underTests.refuses && !DemoBoundary.isDemoSession(recorder.session) {
+            underTests.log?.record("Jamf School Move to Trash: DELETE \(baseURL.host() ?? "")")
+            throw TestRun.Refusal(TestRun.CommandPolicy.recordRefusal)
+        }
+        try MDMCommand.ConfirmedAction.moveToTrash.check(approval, destination: commandDestination, item: safe.lowercased())
         _ = try await send(HTTPRequest(method: "DELETE", path: "api/devices/\(safe)/"))
     }
 

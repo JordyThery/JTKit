@@ -310,7 +310,7 @@ extension ABM.Client {
         }
         let parameters = approval?.parameters ?? MDMCommand.Parameters()
 
-        var run = CommandRun(targets: targets, command: command.title(on: .appleBusiness))
+        var run = CommandRun(targets: targets, command: command.title(on: .appleBusiness), product: .appleBusiness)
         for skip in plan.skipped { run.set(skip.target, .skipped(skip.reason)) }
 
         // serial numbers checked before they go into a request; each sent once
