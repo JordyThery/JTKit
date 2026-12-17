@@ -319,6 +319,7 @@ public nonisolated final class LiveCheckRun: @unchecked Sendable {
     public static let sweepableResources: Set<String> = [
         "categories", "scripts", "policies",
         "computergroups", "mobiledevicegroups", "staticgroups", "smartgroups", "devicegroups",
+        "computergroupsstaticgroups", "computergroupssmartgroups", "mobiledevicegroupsstaticgroups", "mobiledevicegroupssmartgroups",
         "osxconfigurationprofiles", "mobiledeviceconfigurationprofiles", "blueprints",
         "computers", "mobiledevices",
         "groups", "assignmentfilters", "configurationpolicies", "deviceconfigurations", "devicecompliancepolicies",

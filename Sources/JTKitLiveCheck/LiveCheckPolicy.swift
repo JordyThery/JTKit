@@ -705,7 +705,7 @@ public nonisolated final class LiveCheckPolicy: @unchecked Sendable {
                     return "A scope naming a \(kind) is refused: only groups this run created"
                 }
                 let id = object.elements(forName: "id").first?.stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
-                guard !id.isEmpty, isRunGroup(target: target, id: id) else {
+                guard !id.isEmpty, isRunGroup(target: target, id: id, family: GroupFamily(scopeElement: kind)) else {
                     return "A scope with \(kind) \(id.isEmpty ? "(by name)" : id) is refused: only a group this run created"
                 }
             }
@@ -717,14 +717,44 @@ public nonisolated final class LiveCheckPolicy: @unchecked Sendable {
     static let groupListKeys: Set<String> = [
         "devicegroups", "devicegroupids", "computergroups", "computergroupids", "computergroupid",
         "mobiledevicegroups", "mobiledevicegroupids", "mobiledevicegroupid",
+        // 2.0.0: an App Installer’s smart group, and other single-group keys
+        "smartgroup", "smartgroupid", "groupid", "targetgroupid", "targetgroup", "staticgroupid", "scopegroupid",
     ]
 
-    /// A group (of any API) this run created and hasn’t removed.
-    private func isRunGroup(target: String, id: String) -> Bool {
+    /// A group (of any API) this run created and hasn’t removed. With
+    /// `family` (2.0.0: a Classic scope’s `computer_group` or
+    /// `mobile_device_group`), only a group of that family: computer and
+    /// mobile device groups are numbered separately.
+    private func isRunGroup(target: String, id: String, family: GroupFamily? = nil) -> Bool {
         ledger.items.contains { item in
-            item.target == target.lowercased() && !item.fromSweep && !item.removed
-                && ((item.resource.hasSuffix("groups") && item.id.lowercased() == id.lowercased())
-                    || item.aliases.contains { $0.hasSuffix("groups/\(id.lowercased())") })
+            guard item.target == target.lowercased(), !item.fromSweep, !item.removed else { return false }
+            let keys = [item.resource + "/" + item.id.lowercased()] + item.aliases
+            return keys.contains { key in
+                guard key.hasSuffix("groups/\(id.lowercased())") else { return false }
+                return family.map { $0.matches(key) } ?? true
+            }
+        }
+    }
+
+    /// Which devices a group holds, read from its ledger key.
+    enum GroupFamily {
+        case computer, mobileDevice
+
+        init?(scopeElement name: String) {
+            switch name {
+            case "computer_group": self = .computer
+            case "mobile_device_group": self = .mobileDevice
+            default: return nil
+            }
+        }
+
+        /// A key of the other family is refused; a key that names no
+        /// family (Platform device groups, Graph groups) isn’t a Jamf Pro
+        /// group of either, and is refused too.
+        func matches(_ key: String) -> Bool {
+            let mobile = key.contains("mobiledevice")
+            let computer = key.contains("computer")
+            return self == .mobileDevice ? mobile : computer && !mobile
         }
     }
 
@@ -888,25 +918,41 @@ public nonisolated final class LiveCheckPolicy: @unchecked Sendable {
     /// → blueprints, no ID). Classic’s `…/name/{name}` names an object by its
     /// name: as a create it’s checked like `…/id/0`; otherwise the name stands
     /// in for an ID, which no ledger object has.
+    ///
+    /// Jamf Pro’s `static-groups` and `smart-groups` sit under their family
+    /// (2.0.0): `computer-groups/static-groups/7` and
+    /// `mobile-device-groups/static-groups/7` are different objects, so the
+    /// type keeps the family (`computer-groups/static-groups`).
     static func objectReference(_ path: String) -> ObjectReference {
         let segments = path.split(separator: "/").map(String.init)
         var previous: String?
+        var family: String?
+        func qualified(_ resource: String?) -> String? {
+            guard let resource, Self.familyQualifiedResources.contains(resource.lowercased()), let family else { return resource }
+            return "\(family)/\(resource)"
+        }
         for (index, segment) in segments.enumerated() {
             if segment.lowercased() == "id", index + 1 < segments.count, isID(segments[index + 1]) {
                 let id = segments[index + 1]
-                return ObjectReference(resource: previous, id: id, isClassicCreate: id == "0")
+                return ObjectReference(resource: qualified(previous), id: id, isClassicCreate: id == "0")
             }
             if segment.lowercased() == "name", previous != nil, index + 1 < segments.count {
-                return ObjectReference(resource: previous, id: "name:\(segments[index + 1])", isClassicCreate: true)
+                return ObjectReference(resource: qualified(previous), id: "name:\(segments[index + 1])", isClassicCreate: true)
             }
             if isID(segment) {
-                return ObjectReference(resource: previous, id: segment)
+                return ObjectReference(resource: qualified(previous), id: segment)
             }
-            if !isVersion(segment) { previous = segment }
+            if !isVersion(segment) {
+                family = previous
+                previous = segment
+            }
         }
         // A collection: its type is the last segment that isn’t a version.
-        return ObjectReference(resource: previous, id: nil)
+        return ObjectReference(resource: qualified(previous), id: nil)
     }
+
+    /// Types numbered per family, named with the segment before them.
+    static let familyQualifiedResources: Set<String> = ["static-groups", "smart-groups"]
 
     static func isVersion(_ segment: String) -> Bool {
         segment.count >= 2 && segment.first == "v" && segment.dropFirst().allSatisfy(\.isNumber)
