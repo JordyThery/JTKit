@@ -74,4 +74,13 @@ struct Release1172Tests {
         #expect(ABM.unexplainedRejection == "Apple Business didn’t accept it and gave no reason. This happens when a device has only just enrolled, or when a Mac is already locked or has a lock waiting.")
         #expect(MDMCommand.Outcome.rejected("Not managed.").line == "Apple Business didn’t accept it: Not managed.")
     }
+
+    @Test("Wipe Computer through Apple Business says where the unlock PIN is; other wipes don't")
+    func wipePIN() {
+        let pin = "Apple Business creates a PIN to unlock the Mac after the erase: Devices › Inventory › this Mac, Overview."
+        #expect(MDMCommand.wipeComputer.consequence(on: .appleBusiness)
+                == "All data on the Mac will be erased, and Apple Business no longer manages it. This can’t be undone. \(pin)")
+        #expect(!MDMCommand.wipeMobile.consequence(on: .appleBusiness).contains("PIN"))
+        #expect(!MDMCommand.wipeComputer.consequence(on: .intune).contains("Apple Business"))
+    }
 }

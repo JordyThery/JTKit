@@ -137,7 +137,8 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     private var appleBusinessConsequence: String? {
         switch self {
         case .lockComputer: "The Mac will lock the next time Apple Business reaches it."
-        case .wipeComputer: "All data on the Mac will be erased, and Apple Business no longer manages it. This can’t be undone."
+        // 1.17.2: Apple Business sets a PIN that only its own site shows
+        case .wipeComputer: "All data on the Mac will be erased, and Apple Business no longer manages it. This can’t be undone. Apple Business creates a PIN to unlock the Mac after the erase: Devices › Inventory › this Mac, Overview."
         case .wipeMobile: "All data on the device will be erased, and Apple Business no longer manages it. This can’t be undone."
         default: nil
         }

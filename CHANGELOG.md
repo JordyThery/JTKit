@@ -12,6 +12,8 @@ A patch release. Nothing to change in code written for 1.17.1.
   answers this way for as long as a Mac is locked or being erased. A 404 is still nil.
 
 ### Changed
+- **Wipe Computer through Apple Business** says where the unlock PIN is: its consequence now ends “Apple Business creates
+  a PIN to unlock the Mac after the erase: Devices › Inventory › this Mac, Overview.”
 - **A command Apple rejects without a reason** is now `.rejected(nil)`, and its line is the whole of
   `ABM.unexplainedRejection`: “Apple Business didn’t accept it and gave no reason. This happens when a device has only
   just enrolled, or when a Mac is already locked or has a lock waiting.” A rejection with Apple’s reason reads as
