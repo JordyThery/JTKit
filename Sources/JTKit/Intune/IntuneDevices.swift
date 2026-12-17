@@ -189,7 +189,9 @@ extension Graph.Client {
     ///   command on Intune.
     public func perform(_ command: MDMCommand, intuneDeviceID id: String,
                         approval: MDMCommand.Confirmation.Approval?) async throws {
-        try command.check(approval, on: .intune, receiving: approval == nil ? nil : 1, destination: commandDestination)
+        // one device per call: an approval for N devices covers N different ones, each once
+        try command.check(approval, on: .intune, receiving: nil, destination: commandDestination,
+                          item: "intune:\(id.lowercased())")
         try await performCommand(command, intuneDeviceID: id)
     }
 

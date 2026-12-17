@@ -296,6 +296,14 @@ struct IntuneCommandTests {
         try await client.perform(.deleteRecord, intuneDeviceID: "i-1", approval: try approval(.deleteRecord, [devices[0]]))
         try await client.perform(.restartMobile, intuneDeviceID: "i-1", approval: nil)
         #expect(server.requests.count == 4)
+
+        // one approval for two records: each record once, and no third
+        let forTwo = try approval(.deleteRecord, devices)
+        try await client.perform(.deleteRecord, intuneDeviceID: "i-1", approval: forTwo)
+        await #expect(throws: MDMCommand.Refusal.self) { try await client.perform(.deleteRecord, intuneDeviceID: "I-1", approval: forTwo) }
+        try await client.perform(.deleteRecord, intuneDeviceID: "i-2", approval: forTwo)
+        await #expect(throws: MDMCommand.Refusal.self) { try await client.perform(.deleteRecord, intuneDeviceID: "i-3", approval: forTwo) }
+        #expect(server.requests.count == 6)
     }
 
     @Test("A 403 names the command’s permission", arguments: MDMCommand.allCases.filter { $0.intuneRequest(deviceID: "") != nil })

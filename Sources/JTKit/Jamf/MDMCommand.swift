@@ -854,8 +854,11 @@ extension MDMCommand {
     ///   approval tied to another one is refused; a command that needs one
     ///   (`needsDestination(on:)`) is refused without it on either side,
     ///   and its approval is used up here, so it can’t send twice.
+    /// - Parameter item: one of the approval's devices, sent one request at
+    ///   a time (2.0.0): the approval then covers `deviceCount` different
+    ///   items, each once, instead of one send.
     func check(_ approval: Confirmation.Approval?, on product: Product, receiving count: Int?,
-               destination: Destination? = nil) throws {
+               destination: Destination? = nil, item: String? = nil) throws {
         guard let approval else {
             if needsApproval(on: product) {
                 throw Refusal("\(title(on: product)) needs a confirmation first. Nothing was sent.")
@@ -876,7 +879,9 @@ extension MDMCommand {
             guard approval.destination != nil, destination != nil else {
                 throw Refusal("The confirmation doesn’t say which organization or connection it is for. Nothing was sent.")
             }
-            guard UsedApprovals.shared.use(approval.id) else {
+            let fresh = item.map { UsedApprovals.shared.use(approval.id, items: [$0], limit: approval.deviceCount) }
+                ?? UsedApprovals.shared.use(approval.id)
+            guard fresh else {
                 throw Refusal("This confirmation was already used. Confirm the command again to send it. Nothing was sent.")
             }
         }

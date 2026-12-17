@@ -10,7 +10,8 @@ A major release: approvals are required in more places, so code written for 1.17
   already used is refused with `MDMCommand.Refusal`. New: `JamfSchool.Client.commandDestination` (the instance) and
   `Graph.Client.commandDestination` (the tenant, from the new `tenantID:` parameter of `Graph.Client.init` or from a
   `Graph.TokenProvider`, which now has `tenantID`). A Graph client without a tenant can’t send a command that needs a
-  confirmation. `Graph.Client.perform(_:intuneDeviceID:approval:)` takes an approval for one device.
+  confirmation. `Graph.Client.perform(_:intuneDeviceID:approval:)` sends to one device per call: an approval for N
+  devices covers N different devices, each once.
 - **Record deletes and Move to Trash take an approval:** `JamfPlatform.Client.deleteComputer(id:approval:underTests:)`,
   `deleteMobileDevice(id:approval:underTests:)` and `JamfSchool.Client.trash(udid:approval:underTests:)`. Make the
   confirmation as before and tie it with `confirming(.deleteJamfProRecords, destination:)` or
@@ -20,7 +21,8 @@ A major release: approvals are required in more places, so code written for 1.17
 - **Apple Business and Apple School Manager writes take an approval:** `ABM.Client.submit(_:approval:)` and
   `perform(_:approval:)`. Tie the confirmation from `ActivityType.confirmation(...)` with
   `confirming(.apple(type), destination: client.commandDestination)`; it covers `deviceCount` devices, each once,
-  in one activity or several (Unassign sends one per current server), and an activity for more devices is refused. Under tests a write is refused like a command (`commandsUnderTests`, `TestRun.CommandPolicy.appleWriteRefusal`),
+  in one activity or several (Unassign sends one per current server), and an activity for more devices is refused.
+  Under tests a write is refused like a command (`commandsUnderTests`, `TestRun.CommandPolicy.appleWriteRefusal`),
   except for a demo organization.
 - **A new software update category, `StatusCategory.notRead`** (“Status not read”, raw value `not-read`): a device whose
   status report couldn’t be read (a server error, a timeout, a refused read; not a 404) and whose inventory doesn’t
