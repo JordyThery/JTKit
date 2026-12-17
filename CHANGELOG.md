@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.17.3 (unreleased)
+## 1.17.3 (2026-12-17)
 A patch release. Nothing to change in code written for 1.17.2.
 
 ### Changed
