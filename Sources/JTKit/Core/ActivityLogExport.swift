@@ -55,7 +55,7 @@ public nonisolated enum ActivityLogExport {
             "Exported \(formatter.string(from: exported))",
             "\(entries.count) \(entries.count == 1 ? "entry" : "entries"), newest first. Secrets are never recorded.",
             masked
-                ? "Device identifiers, usernames and IP addresses are replaced with placeholders."
+                ? "Device identifiers, usernames and IP addresses are replaced with placeholders. Connection names and server addresses aren’t masked."
                 : "Not masked: device identifiers, usernames and IP addresses are shown as recorded.",
             "",
         ]

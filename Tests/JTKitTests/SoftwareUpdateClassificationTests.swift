@@ -18,7 +18,8 @@ struct ClassificationTests {
     @Test("No report: offline when stale, otherwise no report; a read problem says so")
     func noReport() {
         #expect(S.classify(S.iPad(lastContact: S.date("2026-09-01T00:00:00")), nil).category == .offline)
-        #expect(S.classify(S.iPad(lastContact: nil), nil).category == .offline)
+        // 2.0.0: no contact date and no report is no report, never “offline for more than 30 days”
+        #expect(S.classify(S.iPad(lastContact: nil), nil).category == .noReport)
         let device = S.classify(S.iPad(), nil)
         #expect(device.category == .noReport)
         #expect(device.diagnosis == "No update status available")

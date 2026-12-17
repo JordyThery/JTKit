@@ -13,7 +13,7 @@ public nonisolated enum Redaction {
     /// Parts of a key that make its value a secret, found anywhere in the
     /// key once it is lowercased without `_`, `-` and `.`: `clientSecret`,
     /// `adminPassword`, `access_token`, `client_assertion`.
-    static let secretKeyParts = ["secret", "password", "passwd", "passcode", "token", "assertion"]
+    static let secretKeyParts = ["secret", "password", "passwd", "passcode", "passphrase", "credential", "token", "assertion"]
 
     /// Words that make a key’s value a secret only as a whole word of the
     /// key, so `apiKey`, `privateKey`, `lockPIN` and `pin_code` count but
@@ -99,10 +99,13 @@ public nonisolated enum Redaction {
     // MARK: Headers
 
     /// One header value, redacted when it carries a secret. A cookie’s first
-    /// part is the secret itself, so cookies are hidden whole.
+    /// part is the secret itself, so cookies are hidden whole. A header whose
+    /// name looks like a secret’s key (`X-API-Key`, `X-Auth-Token`) is hidden
+    /// too, and a `Location` keeps no signature in its query (2.0.0).
     static func headerValue(name: String, value: String) -> String {
         let lowered = name.lowercased()
-        guard secretHeaders.contains(lowered) else { return value }
+        if lowered == "location", let location = URL(string: value) { return url(location) }
+        guard secretHeaders.contains(lowered) || isSecretKey(name) else { return value }
         if lowered == "authorization" || lowered == "proxy-authorization" {
             let parts = value.split(separator: " ", maxSplits: 1)
             if parts.count == 2 { return "\(parts[0]) \(placeholder)" }

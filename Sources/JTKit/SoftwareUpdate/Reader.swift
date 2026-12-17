@@ -186,6 +186,13 @@ extension SoftwareUpdateRules {
                                 awaitingSync: BlueprintHealth.isAwaitingSync(tied.reports[Self.key(input.member)] ?? [],
                                                                              osName: osName, current: current))
             }
+            // devices left unmeasured because their status couldn’t be read (2.0.0)
+            if let warning = StatusCategory.notReadWarning(devices.count { $0.category == .notRead }) {
+                problems.append(warning)
+            }
+            // several steps for the same devices: say which one is measured (2.0.0)
+            let osNames = Set(devices.map(\.osName))
+            problems += Self.stepWarnings(blocks, osNames: osNames.sorted())
             var health: BlueprintHealth?
             if let problem = declarations.problem {
                 problems.append(problem)
@@ -475,7 +482,7 @@ extension SoftwareUpdateRules {
             // the newer of what the device reports and its inventory: a device
             // that installed may not have sent a new status report yet
             let os = Classifier.newer(input.status?.osVersion, member.osVersion)
-            let block = Self.block(for: osName, in: blocks)
+            let block = Self.block(for: osName, os: os, in: blocks)
             let rule = TargetRules.target(
                 os: os, model: model, boardID: input.status?.deviceID, osName: osName,
                 context: TargetRules.Context(block: block, catalog: catalog, platform: platform,
@@ -540,7 +547,7 @@ extension SoftwareUpdateRules {
                         } catch is CancellationError {
                             throw CancellationError()
                         } catch {
-                            input = DeviceInput(member: member, statusProblem: error.localizedDescription)
+                            input = DeviceInput(member: member, statusProblem: error.localizedDescription, statusReadFailed: true)
                         }
                         return (index, input)
                     }
@@ -558,13 +565,44 @@ extension SoftwareUpdateRules {
         /// A device by kind and Jamf Pro number: a Mac and an iPad can share a number.
         public static func key(_ member: JamfPro.GroupMember) -> String { ScopeReader.key(member) }
 
-        /// The block for a device: the one whose activation predicate asks for
-        /// its OS (`== 'iPadOS'`; never `!= 'iPadOS'`), else one without a
-        /// predicate, else the first.
-        public static func block(for osName: String, in blocks: [JamfPlatform.SoftwareUpdateBlock]) -> JamfPlatform.SoftwareUpdateBlock? {
-            blocks.first { $0.activationPredicate?.range(of: "==\\s*'\(osName)'", options: .regularExpression) != nil }
-                ?? blocks.first { $0.activationPredicate == nil }
-                ?? blocks.first
+        /// The block for a device: the first of `applicable(for:os:in:)`, nil
+        /// when no step applies to it (2.0.0: never another OS family’s step;
+        /// before, the first step was the last resort).
+        public static func block(for osName: String, os: String? = nil,
+                                 in blocks: [JamfPlatform.SoftwareUpdateBlock]) -> JamfPlatform.SoftwareUpdateBlock? {
+            applicable(for: osName, os: os, in: blocks).first
+        }
+
+        /// The steps that apply to a device of `osName` running `os` (2.0.0),
+        /// in the Blueprint’s order: those whose predicate asks for its OS
+        /// family (`== 'iPadOS'`), else those that name no family or exclude
+        /// another one (`!= 'iPadOS'` applies to a Mac). A step whose
+        /// predicate asks for another family, or excludes this one, never
+        /// applies. With `os`, a step whose predicate compares the OS version
+        /// in a way the device doesn’t meet (`@status(device.operating-system.version) BEGINSWITH '26'`)
+        /// is left out too; a predicate that can’t be read that far is kept.
+        public static func applicable(for osName: String, os: String? = nil,
+                                      in blocks: [JamfPlatform.SoftwareUpdateBlock]) -> [JamfPlatform.SoftwareUpdateBlock] {
+            let named = blocks.filter { StepPredicate.families($0.activationPredicate).contains(osName.lowercased()) }
+            let open = blocks.filter { block in
+                guard let predicate = block.activationPredicate else { return true }
+                return StepPredicate.families(predicate).isEmpty && !StepPredicate.excludes(predicate, family: osName)
+            }
+            let candidates = named.isEmpty ? open : named
+            guard let os else { return candidates }
+            return candidates.filter { StepPredicate.versionAllows($0.activationPredicate, os: os) != false }
+        }
+
+        /// The dashboard’s warning when several steps apply to the same
+        /// devices and their predicates don’t tell them apart by version
+        /// (2.0.0): each device is measured against the first.
+        public static func stepWarnings(_ blocks: [JamfPlatform.SoftwareUpdateBlock], osNames: [String]) -> [String] {
+            osNames.compactMap { osName in
+                let steps = applicable(for: osName, in: blocks)
+                guard steps.count > 1, !steps.allSatisfy({ StepPredicate.hasVersionClause($0.activationPredicate) }) else { return nil }
+                return "The Blueprint has \(steps.count) software updates for \(osName) that apply to the same devices; "
+                    + "each device is measured against the first one."
+            }
         }
 
         /// The Blueprint’s rule by its values, to compare refreshes: unlike its
@@ -612,5 +650,66 @@ extension SoftwareUpdateRules {
         public static func scope(platformGroupIDs: [String], platformGroups: [JamfPlatform.PlatformGroup]) -> Set<JamfPro.DeviceGroup.ID> {
             ScopeReader.scope(platformGroupIDs: platformGroupIDs, platformGroups: platformGroups)
         }
+    }
+}
+
+/// What JTKit reads of a software update step’s activation predicate (2.0.0):
+/// the OS family it asks for or excludes, and simple comparisons of the OS
+/// version joined by AND. Anything else is kept as “can’t tell”, never as a
+/// reason to leave a step out.
+nonisolated enum StepPredicate {
+    private static let family = #"@status\(device\.operating-system\.family\)\s*(==|!=)\s*['"]([^'"]+)['"]"#
+    private static let version = #"@status\(device\.operating-system\.version\)\s*(==|!=|>=|<=|>|<|BEGINSWITH)\s*['"]([^'"]+)['"]"#
+
+    private static func matches(_ pattern: String, in text: String) -> [(String, String)] {
+        guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        let range = NSRange(text.startIndex..., in: text)
+        return expression.matches(in: text, range: range).compactMap { match in
+            guard let op = Range(match.range(at: 1), in: text), let value = Range(match.range(at: 2), in: text) else { return nil }
+            return (String(text[op]).uppercased(), String(text[value]))
+        }
+    }
+
+    /// The families it asks for (`==`), lowercased.
+    static func families(_ predicate: String?) -> Set<String> {
+        guard let predicate else { return [] }
+        return Set(matches(family, in: predicate).filter { $0.0 == "==" }.map { $0.1.lowercased() })
+    }
+
+    /// It excludes this family (`!= 'iPadOS'`).
+    static func excludes(_ predicate: String, family name: String) -> Bool {
+        matches(family, in: predicate).contains { $0.0 == "!=" && $0.1.lowercased() == name.lowercased() }
+    }
+
+    static func hasVersionClause(_ predicate: String?) -> Bool {
+        guard let predicate else { return false }
+        return !matches(version, in: predicate).isEmpty
+    }
+
+    /// Whether `os` meets every version comparison; nil when there is none
+    /// or the predicate is more than comparisons joined by AND.
+    static func versionAllows(_ predicate: String?, os: String) -> Bool? {
+        guard let predicate, let device = OSVersion(os) else { return nil }
+        let clauses = matches(version, in: predicate)
+        guard !clauses.isEmpty else { return nil }
+        let upper = predicate.uppercased()
+        if upper.contains(" OR ") || upper.contains("||") || upper.contains("NOT ") || upper.contains("!(") { return nil }
+        for (op, value) in clauses {
+            if op == "BEGINSWITH" {
+                guard os.hasPrefix(value) else { return false }
+                continue
+            }
+            guard let wanted = OSVersion(value) else { return nil }
+            let holds = switch op {
+            case "==": !(device < wanted) && !(wanted < device)
+            case "!=": device < wanted || wanted < device
+            case ">=": !(device < wanted)
+            case "<=": !(wanted < device)
+            case ">": wanted < device
+            default: device < wanted
+            }
+            guard holds else { return false }
+        }
+        return true
     }
 }

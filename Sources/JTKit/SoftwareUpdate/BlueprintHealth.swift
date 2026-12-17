@@ -367,7 +367,7 @@ extension SoftwareUpdateRules {
         /// does but the device hasn’t fetched it (no report of it, or awaiting
         /// sync). Nil when a declaration applies on the device, or nothing tells.
         public static func coverage(_ device: DeviceStatus, current: [Current], reports: [JamfPlatform.DeclarationReport]?) -> Coverage? {
-            guard device.category != .onTarget, device.category != .targetUnknown,
+            guard device.category != .onTarget, device.category.isMeasured,
                   let version = OSVersion(device.currentOS), let target = device.targetVersion.flatMap(OSVersion.init),
                   target > version else { return nil }
             let pairs = DeclarationPair.pairs(reports ?? [])

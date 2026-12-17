@@ -48,6 +48,12 @@ public struct UpdateView: View {
                 statusMessage = error.localizedDescription
             }
         }
+        // saved or canceled: the download in the temporary folder goes (2.0.0)
+        .onChange(of: isExporting) { _, exporting in
+            guard !exporting, let file = exportDocument?.file else { return }
+            UpdateChecker.discardDownload(file)
+            exportDocument = nil
+        }
     }
 
     @ViewBuilder

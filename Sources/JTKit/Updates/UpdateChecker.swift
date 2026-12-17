@@ -160,7 +160,7 @@ public final class UpdateChecker {
                 downloadURL = highest.assets.first { $0.name.hasSuffix(".zip") }?.downloadURL
                 pageURL = highest.pageURL
             }
-            let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            let version = tag.hasPrefix("v") || tag.hasPrefix("V") ? String(tag.dropFirst()) : tag
             // Only offer this app’s own downloads and pages, on GitHub over HTTPS.
             guard downloadURL.map({ Self.isTrustedDownload($0, configuration: configuration) }) ?? true,
                   pageURL.map({ Self.isTrustedPage($0, configuration: configuration) }) ?? true else {
@@ -233,6 +233,16 @@ public final class UpdateChecker {
         try FileManager.default.moveItem(at: file, to: saved)
         try Self.quarantine(saved, from: url, appName: configuration.appName)
         return saved
+    }
+
+    /// Removes a zip `download(_:)` made, with its folder, once it was saved
+    /// elsewhere or not wanted (2.0.0). Only a folder `download(_:)` names.
+    nonisolated static func discardDownload(_ file: URL) {
+        let folder = file.deletingLastPathComponent()
+        guard folder.lastPathComponent.hasPrefix("JTKitUpdate-"),
+              folder.deletingLastPathComponent().standardizedFileURL.path
+                == FileManager.default.temporaryDirectory.standardizedFileURL.path else { return }
+        try? FileManager.default.removeItem(at: folder)
     }
 
     /// Gives a downloaded file the quarantine attribute a browser gives it.

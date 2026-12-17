@@ -1,5 +1,74 @@
 # Changelog
 
+## 2.0.0 (2026-12-18)
+A major release: approvals are required in more places, so code written for 1.17 needs the changes under “Breaking”.
+
+### Breaking
+- **Every confirmation is tied to its connection and used once.** `MDMCommand.needsDestination(on:)` is now true for
+  every command that needs an approval (`!canBeUndone`, a PIN, Apple Business, Lost Mode), on every product. Make the
+  confirmation with the sending client’s `commandDestination`; an approval made without one, for another connection or
+  already used is refused with `MDMCommand.Refusal`. New: `JamfSchool.Client.commandDestination` (the instance) and
+  `Graph.Client.commandDestination` (the tenant, from the new `tenantID:` parameter of `Graph.Client.init` or from a
+  `Graph.TokenProvider`, which now has `tenantID`). A Graph client without a tenant can’t send a command that needs a
+  confirmation. `Graph.Client.perform(_:intuneDeviceID:approval:)` takes an approval for one device.
+- **Record deletes and Move to Trash take an approval:** `JamfPlatform.Client.deleteComputer(id:approval:underTests:)`,
+  `deleteMobileDevice(id:approval:underTests:)` and `JamfSchool.Client.trash(udid:approval:underTests:)`. Make the
+  confirmation as before and tie it with `confirming(.deleteJamfProRecords, destination:)` or
+  `confirming(.moveToTrash, destination:)`; one approval covers `deviceCount` records, each once. Under tests they are
+  refused (`TestRun.CommandPolicy.recordRefusal`) unless the client works on a demo network or `underTests: .allowed`
+  is passed (a mock server, a live check’s guarded network).
+- **Apple Business and Apple School Manager writes take an approval:** `ABM.Client.submit(_:approval:)` and
+  `perform(_:approval:)`. Tie the confirmation from `ActivityType.confirmation(...)` with
+  `confirming(.apple(type), destination: client.commandDestination)`; it is for exactly the activity’s devices and used
+  once. Under tests a write is refused like a command (`commandsUnderTests`, `TestRun.CommandPolicy.appleWriteRefusal`),
+  except for a demo organization.
+- **A new software update category, `StatusCategory.notRead`** (“Status not read”, raw value `not-read`): a device whose
+  status report couldn’t be read (a server error, a timeout, a refused read; not a 404) and whose inventory doesn’t
+  show it on target. It isn’t measured, like `targetUnknown`: it is left out of `measured`, the counts and the progress
+  figure, so a failed read no longer raises the share on target. Switches over `StatusCategory` need the new case; use
+  `isMeasured` instead of comparing with `targetUnknown`. `DeviceInput` has `statusReadFailed`.
+
+### Added
+- `MDMCommand.ConfirmedAction` (`.deleteJamfProRecords`, `.moveToTrash`, `.apple(_:)`) and
+  `Confirmation.confirming(_:destination:)`; `Approval.action`.
+- `MDMCommand.unconfirmedMessage(on:)`: the “didn’t confirm the command, it may have been sent” text per product.
+- `StatusCategory.isMeasured` and `StatusCategory.notReadWarning(_:)`, the dashboard’s warning for a refresh with
+  unread status reports; `Reader.read` adds it to `problems`.
+- `Reader.applicable(for:os:in:)` and `Reader.stepWarnings(_:osNames:)`; `Reader.read` adds a warning when several
+  software update steps apply to the same devices.
+
+### Fixed
+- **A command canceled while its request is on its way is never “not sent”**, on any product: Wipe, Remove MDM Profile,
+  Lock, Restart, Shut Down, Clear Passcode, Redeploy Framework, Renew MDM Profile and Blank Push on Jamf Pro, every
+  Jamf School command and every Intune command now fail with `unconfirmedMessage(on:)`, as Lost Mode and Apple Business
+  did. Canceled before its request left (during a read or a wait), the device is still `.skipped(.stopped)`.
+- **The update step is picked per device:** a step whose predicate asks for another OS family, or excludes this one, is
+  never used; a device no step applies to is Target unknown (“The Blueprint has no software update for macOS”), no
+  longer measured against the first step. Among several steps for the same family, simple version comparisons in the
+  predicate (`@status(device.operating-system.version) BEGINSWITH '26'`, `>=`, `<`, … joined by AND) choose the step.
+  `Reader.block(for:os:in:)` takes the device’s OS.
+- **A device without a contact date isn’t “Offline: no contact for more than 30 days”:** its newest status report counts
+  as its last sign of life; with neither, it isn’t called offline.
+- The activity log says “Lock Computer not confirmed for 1 device” for an unconfirmed command, and “Wipe Device didn’t
+  reach the device” for one device, instead of “reached none of the 1 device”.
+- The confirmation’s field limit reads “Keep each field to 500 characters or fewer.”
+- Content caching: “Cache pressure 72% in the last hour” and “Moving its data (40%)”, without a space before %.
+- A Jamf Pro record delete and `Graph.Client.send("DELETE", …)` repeated after a dropped connection count a 404 as done.
+- The update checker removes its downloaded zip once the save panel closes, and reads a tag with a capital `V`.
+- Redaction: keys with `passphrase` or `credential` are secrets; a header whose name looks like a secret’s key
+  (`X-API-Key`, `X-Auth-Token`) is hidden; a `Location` header keeps no signature in its query.
+- Connections settings: Test Connection’s success and “Unsaved changes” keep their text at full contrast, with the
+  color on the symbol.
+
+### Changed
+- The bug-report export and its tooltip say that connection names and server addresses aren’t masked.
+- `KeychainSecretStore.Accessibility` documents that the login keychain ignores it (it applies to the data-protection
+  keychain only).
+- Live checks: the ledger names Jamf Pro’s `static-groups` and `smart-groups` with their family
+  (`computer-groups/static-groups`), so a computer group and a mobile device group with the same ID are different
+  objects; a Classic scope’s `computer_group` or `mobile_device_group` must be a run’s group of that family; the JSON
+  scope check also reads `smartGroup`, `groupId`, `targetGroupId` and similar keys.
+
 ## 1.17.3 (2026-12-17)
 A patch release. Nothing to change in code written for 1.17.2.
 

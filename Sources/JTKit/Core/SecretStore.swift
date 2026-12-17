@@ -81,13 +81,20 @@ public nonisolated struct SecretWriteError: LocalizedError, Equatable, Sendable 
 public nonisolated struct KeychainSecretStore: SecretStore {
 
     /// When the item can be read. Keep what the app used before.
+    ///
+    /// The store uses the file-based login keychain, where macOS ignores
+    /// `kSecAttrAccessible` (Apple TN3137): these values only take effect in
+    /// the data-protection keychain. In the login keychain an item follows
+    /// the keychain itself (unlocked with the user’s session) and moves with
+    /// it in a backup or migration, whatever is chosen here.
     public enum Accessibility: Sendable {
         /// No attribute set: the system default (when unlocked).
         case systemDefault
         case afterFirstUnlock
         case whenUnlocked
-        /// When unlocked, on this device only: never in a backup or a
-        /// migration to another Mac. Only for new items an app chooses it for.
+        /// When unlocked, on this device only, in the data-protection
+        /// keychain (see above: not in the login keychain). Only for new items
+        /// an app chooses it for.
         case whenUnlockedThisDeviceOnly
     }
 

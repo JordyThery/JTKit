@@ -112,7 +112,7 @@ struct TextTests {
     @Test("The bug-report export says usernames")
     func exportHeader() {
         let masked = ActivityLogExport.text([], masked: true)
-        #expect(masked.contains("Device identifiers, usernames and IP addresses are replaced with placeholders."))
+        #expect(masked.contains("Device identifiers, usernames and IP addresses are replaced with placeholders. Connection names and server addresses aren’t masked."))
         let unmasked = ActivityLogExport.text([], masked: false)
         #expect(unmasked.contains("Not masked: device identifiers, usernames and IP addresses are shown as recorded."))
     }

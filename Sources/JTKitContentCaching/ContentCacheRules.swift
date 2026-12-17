@@ -174,7 +174,7 @@ extension ContentCacheRules {
             }
 
             if let pressure = liveInfo?.pressurePercent ?? caching.pressurePercent, pressure >= thresholds.warningPressure {
-                warnings.append("Cache pressure \(pressure) % in the last hour")
+                warnings.append("Cache pressure \(pressure)% in the last hour")
             }
             let recent = caching.alerts.filter { alert in
                 alert.posted.map { now.timeIntervalSince($0) <= thresholds.alertWindow } ?? false
@@ -185,7 +185,7 @@ extension ContentCacheRules {
             }
             if let migration = caching.dataMigration {
                 if migration.failed { warnings.append("Moving its data failed") }
-                else if migration.isMoving { warnings.append("Moving its data (\(migration.percent ?? 0) %)") }
+                else if migration.isMoving { warnings.append("Moving its data (\(migration.percent ?? 0)%)") }
             }
             if declarationApplied == false { warnings.append("The caching Blueprint’s declaration isn’t applied") }
 

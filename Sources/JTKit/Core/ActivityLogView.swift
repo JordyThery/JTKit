@@ -299,7 +299,7 @@ struct ActivityLogView: View {
                 Button("Copy Log") { copyLog(masked: false) }
                 Button("Copy Log, Devices Masked") { copyLog(masked: true) }
             }
-            .help("Export or copy the whole log as text. The bug report and the masked copy replace serial numbers, usernames and other identifiers with placeholders.")
+            .help("Export or copy the whole log as text. The bug report and the masked copy replace serial numbers, usernames and other identifiers with placeholders; connection names and server addresses stay as they are.")
             .disabled(log.entries.isEmpty || isPreparingExport)
             Button("Clear", systemImage: "trash") {
                 confirmingClear = true

@@ -10,16 +10,20 @@ extension SoftwareUpdateRules {
         /// Why the report couldn’t be read (anything but “none yet”), e.g. a
         /// missing permission.
         public var statusProblem: String?
+        /// The read of the report failed (2.0.0), as opposed to a device that
+        /// can’t have one (no management ID): the device isn’t measured.
+        public var statusReadFailed: Bool
         /// The Platform API’s device ID, found by serial number; nil when the
         /// serial isn’t in the Platform device list.
         public var platformDeviceID: String?
 
         public init(member: JamfPro.GroupMember, status: JamfPro.SoftwareUpdateStatus? = nil, statusProblem: String? = nil,
-             platformDeviceID: String? = nil) {
+             platformDeviceID: String? = nil, statusReadFailed: Bool = false) {
             self.member = member
             self.status = status
             self.statusProblem = statusProblem
             self.platformDeviceID = platformDeviceID
+            self.statusReadFailed = statusReadFailed
         }
     }
 
@@ -456,7 +460,9 @@ extension SoftwareUpdateRules {
             let busy = state?.isBusy ?? false
             let isFailed = state == .failed
             let itemCount = status?.itemCount ?? 0
-            let stale = member.lastSeen.map { ctx.now.timeIntervalSince($0) > Double(ctx.staleDays) * 86_400 } ?? true
+            // no contact date in Jamf Pro (2.0.0): the newest status report is
+            // its last sign of life; with neither, it isn’t called offline
+            let stale = (member.lastSeen ?? updated).map { ctx.now.timeIntervalSince($0) > Double(ctx.staleDays) * 86_400 } ?? false
             // installing for hours: with contact since, the device checks in
             // but sends no new status; without, it may be asleep
             let installingLong = state == .installing && updated.map { ctx.now.timeIntervalSince($0) > TargetRules.longInstall } == true
@@ -466,6 +472,8 @@ extension SoftwareUpdateRules {
 
             let category: StatusCategory
             if let target, let os, !(os < target) { category = .onTarget }
+            // a failed read is no measurement (2.0.0): never No report or Offline
+            else if input.statusReadFailed && status == nil { category = .notRead }
             else if itemCount == 0 && ddmOS == nil { category = stale ? .offline : .noReport }
             else if ctx.noApplicableRelease { category = .unsupported }
             else if unsupportedHardware, let os, let target, os.major < target.major { category = .unsupported }
@@ -498,6 +506,7 @@ extension SoftwareUpdateRules {
                 diagnosis = "No \(osName) release this hardware can run"
             case category == .unsupported:
                 diagnosis = "Hardware can’t run \(osName) \(target?.major ?? 0) (stays on its last supported version)"
+            case category == .notRead: diagnosis = "Update status couldn’t be read: not measured (refresh again)"
             case category == .offline: diagnosis = "Offline: no contact for more than \(ctx.staleDays) days"
             case category == .noActivity: diagnosis = "No report since the update started (switched off or not synced yet)"
             case category == .noReport && input.statusProblem != nil: diagnosis = "Update status couldn’t be read"

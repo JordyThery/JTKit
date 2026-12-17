@@ -1578,9 +1578,14 @@ private struct ConnectionEditor<Record: ConnectionRecord, AppSection: View>: Vie
                 .controlSize(.small)
                 .accessibilityLabel("Testing")
         case .success(let message):
-            Label(message, systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-                .textSelection(.enabled)
+            // the symbol carries the color; the text keeps full contrast
+            Label {
+                Text(message)
+                    .textSelection(.enabled)
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            }
         case .failure:
             // the full text follows below the row
             Label("Connection failed", systemImage: "xmark.octagon.fill")
@@ -1604,9 +1609,14 @@ private struct ConnectionEditor<Record: ConnectionRecord, AppSection: View>: Vie
             }
             Spacer(minLength: 0)
             if isChanged {
-                Text("Unsaved changes")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                Label {
+                    Text("Unsaved changes")
+                        .foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "pencil.circle.fill")
+                        .foregroundStyle(.orange)
+                }
+                .font(.caption)
             }
             Button("Revert") { revert() }
                 .disabled(!isChanged)

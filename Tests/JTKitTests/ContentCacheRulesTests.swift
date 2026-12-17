@@ -63,13 +63,13 @@ struct CacheHealthTests {
         #expect(Self.evaluate(Self.healthy(), report: Self.now.addingTimeInterval(-8 * 86_400)).reasons == ["No inventory report for 8 days"])
         // a fault lists its warnings after it
         let both = Self.evaluate(Self.healthy { $0.isActive = false; $0.pressurePercent = 80 })
-        #expect(both.reasons == ["Activated but not running", "Cache pressure 80 % in the last hour"])
+        #expect(both.reasons == ["Activated but not running", "Cache pressure 80% in the last hour"])
     }
 
     @Test("Warnings at their thresholds: pressure 50 %, an alert within 24 hours, no report for 48 hours")
     func thresholds() {
         #expect(Self.evaluate(Self.healthy { $0.pressurePercent = 49 }).level == .ok)
-        #expect(Self.evaluate(Self.healthy { $0.pressurePercent = 50 }).reasons == ["Cache pressure 50 % in the last hour"])
+        #expect(Self.evaluate(Self.healthy { $0.pressurePercent = 50 }).reasons == ["Cache pressure 50% in the last hour"])
         let recent = JamfPro.ContentCaching.Alert(className: "com.apple.AssetCache.CacheVolumeAlert", posted: Self.now.addingTimeInterval(-23 * 3_600))
         #expect(Self.evaluate(Self.healthy { $0.alerts = [recent] }).reasons == ["Recent alert: Cache Volume"])
         let old = JamfPro.ContentCaching.Alert(className: "com.apple.AssetCache.CacheVolumeAlert", posted: Self.now.addingTimeInterval(-25 * 3_600))
@@ -91,7 +91,7 @@ struct CacheHealthTests {
     func warnings() {
         #expect(Self.evaluate(Self.healthy { $0.registration = .pending }).reasons == ["Registration with Apple pending"])
         #expect(Self.evaluate(Self.healthy { $0.parents = [.init(isHealthy: true), .init(isHealthy: false)] }).reasons == ["A parent cache is unhealthy"])
-        #expect(Self.evaluate(Self.healthy { $0.dataMigration = .init(completed: false, percent: 40) }).reasons == ["Moving its data (40 %)"])
+        #expect(Self.evaluate(Self.healthy { $0.dataMigration = .init(completed: false, percent: 40) }).reasons == ["Moving its data (40%)"])
         #expect(Self.evaluate(Self.healthy { $0.dataMigration = .init(completed: false, percent: 0, errorCode: 5) }).reasons == ["Moving its data failed"])
         #expect(Self.evaluate(Self.healthy { $0.dataMigration = .init(completed: false, percent: 0, errorCode: 0) }) == CacheTestHealth())
         #expect(Self.evaluate(Self.healthy(), applied: false).reasons == ["The caching Blueprint’s declaration isn’t applied"])
@@ -111,7 +111,7 @@ struct CacheHealthTests {
         #expect(Self.evaluate(stopped, status: status(active: true, pressure: "0.1", time: "2026-11-25T09:30:00")) == CacheTestHealth())
         #expect(Self.evaluate(stopped, status: status(active: true, pressure: "0.1", time: "2026-11-25T08:30:00")).level == .fault)
         #expect(Self.evaluate(Self.healthy(), status: status(active: false, pressure: "0.6", time: "2026-11-25T09:30:00")).reasons
-                == ["Activated but not running", "Cache pressure 60 % in the last hour"])
+                == ["Activated but not running", "Cache pressure 60% in the last hour"])
     }
 
     @Test("The worst of several; alert names")

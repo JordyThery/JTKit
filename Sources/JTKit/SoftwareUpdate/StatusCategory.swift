@@ -2,9 +2,9 @@ import Foundation
 
 extension SoftwareUpdateRules {
     /// The categories every device is sorted into. Raw values are the CSV
-    /// strings and the history’s keys: never rename them. `targetUnknown` isn’t
-    /// a measurement: a device without a target is shown, but left out of the
-    /// counts, the progress figure and the history.
+    /// strings and the history’s keys: never rename them. `targetUnknown` and
+    /// `notRead` (2.0.0) aren’t measurements: such a device is shown, but left
+    /// out of the counts, the progress figure and the history.
     public nonisolated enum StatusCategory: String, CaseIterable, Sendable, Codable, Identifiable {
         case onTarget = "on-target"
         case inProgress = "in-progress"
@@ -16,11 +16,30 @@ extension SoftwareUpdateRules {
         case offline = "offline"
         case noReport = "no-report"
         case targetUnknown = "target-unknown"
+        /// Its update status couldn’t be read (a server error, a timeout, a
+        /// refused read; not “no report yet”) and its inventory doesn’t show
+        /// it on target (2.0.0). Not measured: counting it as No report would
+        /// take it out of “updatable” and raise the share on target.
+        case notRead = "not-read"
 
         public var id: String { rawValue }
 
-        /// The categories a device is measured in: all but `targetUnknown`.
-        public static let measured = allCases.filter { $0 != .targetUnknown }
+        /// The categories a device is measured in: all but `targetUnknown`
+        /// and `notRead`.
+        public static let measured = allCases.filter(\.isMeasured)
+
+        /// Counted, in the progress figure and the history (2.0.0).
+        public var isMeasured: Bool { self != .targetUnknown && self != .notRead }
+
+        /// The warning for a refresh in which `count` devices’ update status
+        /// couldn’t be read, nil for none (2.0.0). Such a refresh measures
+        /// fewer devices than it should: apps say so, and don’t save it or
+        /// notify from it as a complete one.
+        public static func notReadWarning(_ count: Int) -> String? {
+            guard count > 0 else { return nil }
+            return "The update status of \(Plural.count(count, "device")) couldn’t be read, so "
+                + "\(count == 1 ? "it isn’t" : "they aren’t") measured. Refresh again."
+        }
 
         /// The category as people read it.
         public var title: String {
@@ -35,6 +54,7 @@ extension SoftwareUpdateRules {
             case .offline: "Offline"
             case .noReport: "No report"
             case .targetUnknown: "Target unknown"
+            case .notRead: "Status not read"
             }
         }
 
@@ -50,6 +70,7 @@ extension SoftwareUpdateRules {
             case .noActivity: "(no report since the update started)"
             case .offline: "(no contact for more than \(staleDays) days)"
             case .targetUnknown: "(not measured, not in the progress figure)"
+            case .notRead: "(update status couldn’t be read; not measured)"
             default: nil
             }
         }

@@ -37,7 +37,7 @@ struct DemoContentCachingTests {
 
         let warning = try cache(205)
         #expect(warning.health.level == .warning)
-        #expect(warning.health.reasons == ["Cache pressure 72 % in the last hour", "Recent alert: Cache Volume"])
+        #expect(warning.health.reasons == ["Cache pressure 72% in the last hour", "Recent alert: Cache Volume"])
 
         let fault = try cache(207)
         #expect(fault.health.level == .fault)
