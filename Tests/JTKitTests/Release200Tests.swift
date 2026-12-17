@@ -243,9 +243,10 @@ struct ConfirmedActionTests {
         let assign = try MDMCommand.ConfirmedAction.apple(.assign).answered(destination: rig.client.commandDestination)
         #expect(await refusal { _ = try await rig.client.submit(release, approval: assign) }
                 == "The confirmation was for another action. Nothing was sent.")
-        let forTwo = try MDMCommand.ConfirmedAction.apple(.release).answered(count: 2, destination: rig.client.commandDestination)
-        #expect(await refusal { _ = try await rig.client.submit(release, approval: forTwo) }
-                == "The confirmation was for 2 devices, not 1 device. Nothing was sent.")
+        let two = try ABM.Activity(.release, serials: ["ZZTESTMAC001", "ZZTESTMAC002"])
+        let forOne = try MDMCommand.ConfirmedAction.apple(.release).answered(count: 1, destination: rig.client.commandDestination)
+        #expect(await refusal { _ = try await rig.client.submit(two, approval: forOne) }
+                == "The confirmation was for 1 device, not 2 devices. Nothing was sent.")
         let elsewhere = try MDMCommand.ConfirmedAction.apple(.release).answered(destination: MDMCommand.Destination("apple|other"))
         #expect(await refusal { _ = try await rig.client.submit(release, approval: elsewhere) }
                 == "The confirmation was for another organization or connection. Nothing was sent.")
@@ -254,6 +255,15 @@ struct ConfirmedActionTests {
         let approval = try MDMCommand.ConfirmedAction.apple(.release).answered(destination: rig.client.commandDestination)
         #expect(try await rig.client.submit(release, approval: approval) == "ACT1")
         #expect(await refusal { _ = try await rig.client.submit(release, approval: approval) }?
+            .hasPrefix("This confirmation was already used") == true)
+
+        // one confirmation for 3 devices, sent as two activities (Unassign per server): each serial once
+        let unassignA = try ABM.Activity(.unassign, serials: ["ZZTESTMAC001", "ZZTESTMAC002"], serverID: "S1")
+        let unassignB = try ABM.Activity(.unassign, serials: ["ZZTESTMAC003"], serverID: "S2")
+        let three = try MDMCommand.ConfirmedAction.apple(.unassign).answered(count: 3, destination: rig.client.commandDestination)
+        _ = try await rig.client.submit(unassignA, approval: three)
+        _ = try await rig.client.submit(unassignB, approval: three)
+        #expect(await refusal { _ = try await rig.client.submit(unassignB, approval: three) }?
             .hasPrefix("This confirmation was already used") == true)
     }
 

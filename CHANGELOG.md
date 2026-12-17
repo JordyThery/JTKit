@@ -19,8 +19,8 @@ A major release: approvals are required in more places, so code written for 1.17
   is passed (a mock server, a live check’s guarded network).
 - **Apple Business and Apple School Manager writes take an approval:** `ABM.Client.submit(_:approval:)` and
   `perform(_:approval:)`. Tie the confirmation from `ActivityType.confirmation(...)` with
-  `confirming(.apple(type), destination: client.commandDestination)`; it is for exactly the activity’s devices and used
-  once. Under tests a write is refused like a command (`commandsUnderTests`, `TestRun.CommandPolicy.appleWriteRefusal`),
+  `confirming(.apple(type), destination: client.commandDestination)`; it covers `deviceCount` devices, each once,
+  in one activity or several (Unassign sends one per current server), and an activity for more devices is refused. Under tests a write is refused like a command (`commandsUnderTests`, `TestRun.CommandPolicy.appleWriteRefusal`),
   except for a demo organization.
 - **A new software update category, `StatusCategory.notRead`** (“Status not read”, raw value `not-read`): a device whose
   status report couldn’t be read (a server error, a timeout, a refused read; not a 404) and whose inventory doesn’t

@@ -893,14 +893,16 @@ nonisolated final class UsedApprovals: @unchecked Sendable {
     /// True the first time only.
     func use(_ id: UUID) -> Bool { lock.withLock { used.insert(id).inserted } }
 
-    /// For an approval that covers several items, one request each (2.0.0):
-    /// true the first time for `item`, and only while fewer than `limit`
-    /// items used it.
-    func use(_ id: UUID, item: String, limit: Int) -> Bool {
+    /// For an approval that covers several items (2.0.0): true when none of
+    /// `newItems` used it before and, with them, no more than `limit` items
+    /// did; then they all count as used. All or none.
+    func use(_ id: UUID, items newItems: [String], limit: Int) -> Bool {
         lock.withLock {
             var taken = items[id, default: []]
-            guard !taken.contains(item), taken.count < limit else { return false }
-            taken.insert(item)
+            let adding = Set(newItems)
+            guard !adding.isEmpty, adding.count == newItems.count, taken.isDisjoint(with: adding),
+                  taken.count + adding.count <= limit else { return false }
+            taken.formUnion(adding)
             items[id] = taken
             return true
         }
@@ -939,11 +941,15 @@ extension MDMCommand {
         public var description: String { key }
 
         /// Refuses unless the approval is for this action at `destination`,
-        /// and `item` is one of at most `deviceCount` items it is used for,
+        /// and `items` are among at most `deviceCount` items it is used for,
         /// each once.
         ///
         /// - Throws: `MDMCommand.Refusal`; nothing is sent.
         func check(_ approval: Confirmation.Approval?, destination: Destination?, item: String) throws {
+            try check(approval, destination: destination, items: [item])
+        }
+
+        func check(_ approval: Confirmation.Approval?, destination: Destination?, items: [String]) throws {
             guard let approval else {
                 throw Refusal("\(title) needs a confirmation first. Nothing was sent.")
             }
@@ -956,7 +962,7 @@ extension MDMCommand {
             guard bound == destination else {
                 throw Refusal("The confirmation was for another organization or connection. Nothing was sent.")
             }
-            guard UsedApprovals.shared.use(approval.id, item: item, limit: approval.deviceCount) else {
+            guard UsedApprovals.shared.use(approval.id, items: items, limit: approval.deviceCount) else {
                 throw Refusal("This confirmation was already used for \(approval.deviceCount == 1 ? "its device" : "its \(approval.deviceCount) devices"). Confirm again to go on. Nothing was sent.")
             }
         }

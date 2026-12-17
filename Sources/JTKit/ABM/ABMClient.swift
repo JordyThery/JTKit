@@ -405,8 +405,9 @@ extension ABM {
         ///
         /// - Parameter approval: the answered confirmation (2.0.0), from
         ///   `ActivityType.confirmation(...)` made with
-        ///   `confirming(.apple(type), destination: commandDestination)`, for
-        ///   exactly `activity.serials.count` devices; used once.
+        ///   `confirming(.apple(type), destination: commandDestination)`. It
+        ///   covers `deviceCount` devices, each once: one activity for all of
+        ///   them, or several for parts (Unassign, one per current server).
         /// - Throws: `ABM.APIError.Kind.invalidRequest` before sending when Apple
         ///   would refuse it (Release in School, no server or deadline, a
         ///   deadline over 90 days); `MDMCommand.Refusal` without a matching
@@ -418,7 +419,7 @@ extension ABM {
                 throw TestRun.Refusal(TestRun.CommandPolicy.appleWriteRefusal)
             }
             let action = MDMCommand.ConfirmedAction.apple(activity.type)
-            if let approval, approval.action == action, approval.deviceCount != activity.serials.count {
+            if let approval, approval.action == action, approval.deviceCount < activity.serials.count {
                 func devices(_ n: Int) -> String { n == 1 ? "1 device" : "\(n) devices" }
                 throw MDMCommand.Refusal("The confirmation was for \(devices(approval.deviceCount)), not \(devices(activity.serials.count)). Nothing was sent.")
             }
@@ -431,7 +432,7 @@ extension ABM {
             }
             // one use for the whole activity, checked last so a refused
             // activity doesn’t use it up
-            try action.check(approval, destination: commandDestination, item: "activity")
+            try action.check(approval, destination: commandDestination, items: activity.serials)
             let response = try await send(HTTPRequest(method: "POST", path: "v1/orgDeviceActivities", body: body))
             struct Answer: Decodable { let data: Item?; struct Item: Decodable { let id: String } }
             return (try? JSONDecoder().decode(Answer.self, from: response.data))?.data?.id
