@@ -101,7 +101,7 @@ struct Release117RuleTests {
         #expect(lock.typedCount == 2)
         #expect(lock.isDestructive)
         #expect(!lock.asksPINTwice, "Apple’s lock takes no PIN")
-        #expect(lock.message == "The Mac will lock the next time Apple Business reaches it.")
+        #expect(lock.message == MDMCommand.lockComputer.consequence(on: .appleBusiness))
         let oneLock = MDMCommand.Confirmation(.lockComputer, plan: MDMCommand.lockComputer.plan(for: [mac], on: .appleBusiness),
                                               on: .appleBusiness, connectionName: "Lab Org", destination: destination)
         #expect(oneLock.connectionLine == "On “Lab Org”." && oneLock.typedCount == nil && oneLock.title == "Lock Computer — ZZTESTMAC001")

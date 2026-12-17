@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.17.3 (unreleased)
+A patch release. Nothing to change in code written for 1.17.2.
+
+### Changed
+- **Lock Computer through Apple Business** goes only to supervised Macs, as Apple documents: `needsSupervision(on:)`
+  is true for it on `.appleBusiness`, so a Mac known to be unsupervised is skipped (`SkipReason.notSupervised`). Its
+  consequence now says where the unlock PIN is and what a locked Mac can’t take: “The Mac locks the next time Apple
+  Business reaches it. Apple Business creates a six-digit unlock PIN, shown only in Apple Business: Devices › Inventory ›
+  this Mac, Overview, “Device is locked”. While the Mac is locked it can’t be wiped: a Wipe waits until someone unlocks
+  it with the PIN.”
+
+### Added
+- `MDMCommand.appleLockPINNote`: “The unlock PIN is in Apple Business, on this Mac’s page.”, for an app’s status line
+  once the lock reached the Mac.
+- Demo mode: the Mac in Apple’s built-in device management is supervised, like the iPhone and iPad, so Lock reaches it;
+  the demo server refuses Lock to an unsupervised device with Apple’s 12064.
+
 ## 1.17.2 (2026-12-17)
 A patch release. Nothing to change in code written for 1.17.1.
 

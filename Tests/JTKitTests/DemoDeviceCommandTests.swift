@@ -36,7 +36,7 @@ private struct DemoAppleRig {
               parameters: MDMCommand.Parameters = .init()) async throws -> MDMCommand.Result {
         let targets = devices.map {
             MDMCommand.Target.appleBusiness(serial: $0.serial, kind: $0.isComputer ? .computer : .mobileDevice,
-                                            supervised: !$0.isComputer)
+                                            supervised: true)
         }
         let plan = command.plan(for: targets, on: .appleBusiness)
         let approval = try MDMCommand.Confirmation(command, plan: plan, on: .appleBusiness, connectionName: "Contoso (Demo)",
@@ -109,6 +109,16 @@ struct DemoDeviceCommandTests {
         guard case .failed(let message) = second.outcomes.first?.outcome else { Issue.record("expected a refusal"); return }
         #expect(message.contains("already locked"))
         #expect(rig.server.commandTypes == ["DEVICE_LOCK", "DEVICE_LOCK"])
+    }
+
+    @Test("1.17.3: every built-in-managed demo device reads as supervised, the Mac too")
+    func everyDemoDeviceIsSupervised() async throws {
+        let rig = DemoAppleRig()
+        let devices = try await rig.client.appleManagedDevices()
+        for device in builtIn {
+            let id = try #require(devices[device.serial]?.id)
+            #expect(try await rig.client.appleManagedDeviceDetails(id: id)?.isSupervised == true)
+        }
     }
 
     @Test func theIPadNeverAnswers() async throws {

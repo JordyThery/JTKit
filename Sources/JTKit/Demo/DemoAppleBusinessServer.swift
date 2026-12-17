@@ -438,7 +438,9 @@ extension DemoAppleBusinessServer {
             lostMode = device.family == .iPhone
         }
 
-        var isSupervised: Bool { !device.isComputer }
+        /// Every built-in-managed demo device is supervised, as automated
+        /// device enrollment makes them (1.17.3: the Mac too, so Lock reaches it).
+        var isSupervised: Bool { true }
         /// The iPad never answers (switched off), so “waiting for the device” shows.
         var answers: Bool { device.family != .iPad }
     }
@@ -530,6 +532,7 @@ extension DemoAppleBusinessServer {
         switch type {
         case "DEVICE_LOCK":
             guard isMac else { return (12021, "Lock goes to a Mac here. (demo mode)") }
+            if !device.isSupervised { return (12064, "The device isn’t supervised. (demo mode)") }
             if device.locked { return (12021, "The Mac is already locked. (demo mode)") }
         case "CLEAR_PASSCODE":
             if isMac { return (12021, "Clear Passcode goes to an iPhone or iPad. (demo mode)") }

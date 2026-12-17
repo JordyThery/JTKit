@@ -136,7 +136,9 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     /// Apple Business’s built-in device management.
     private var appleBusinessConsequence: String? {
         switch self {
-        case .lockComputer: "The Mac will lock the next time Apple Business reaches it."
+        // 1.17.3: Apple Business sets the PIN and shows it only on its own
+        // site; a Wipe sent to a locked Mac waits until the PIN is entered
+        case .lockComputer: "The Mac locks the next time Apple Business reaches it. Apple Business creates a six-digit unlock PIN, shown only in Apple Business: Devices › Inventory › this Mac, Overview, “Device is locked”. While the Mac is locked it can’t be wiped: a Wipe waits until someone unlocks it with the PIN."
         // 1.17.2: Apple Business sets a PIN that only its own site shows
         case .wipeComputer: "All data on the Mac will be erased, and Apple Business no longer manages it. This can’t be undone. Apple Business creates a PIN to unlock the Mac after the erase: Devices › Inventory › this Mac, Overview."
         case .wipeMobile: "All data on the device will be erased, and Apple Business no longer manages it. This can’t be undone."
@@ -343,12 +345,12 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
     }
 
     /// Whether the command goes only to supervised devices (1.17.0): Lost
-    /// Mode everywhere, and Clear Passcode on Apple Business, as Apple
-    /// documents. A target known to be unsupervised is skipped
+    /// Mode everywhere, and Clear Passcode and Lock Computer (1.17.3) on
+    /// Apple Business, as Apple documents. A target known to be unsupervised is skipped
     /// (`SkipReason.notSupervised`); one whose supervision isn’t known is
     /// sent, and the device refuses it if it isn’t.
     public func needsSupervision(on product: Product) -> Bool {
-        isLostMode || (product == .appleBusiness && self == .clearPasscode)
+        isLostMode || (product == .appleBusiness && (self == .clearPasscode || self == .lockComputer))
     }
 
     /// Whether the command takes a message and a phone number (1.17.0):
@@ -367,6 +369,10 @@ public nonisolated enum MDMCommand: String, CaseIterable, Sendable, Hashable {
 
     /// What error 12078 means, in plain words.
     public static let inLostModeMessage = "The device is in Lost Mode. Disable Lost Mode first."
+
+    /// After Lock Computer through Apple Business reached a Mac (1.17.3):
+    /// where its unlock PIN is.
+    public static let appleLockPINNote = "The unlock PIN is in Apple Business, on this Mac’s page."
 }
 
 // MARK: - Targets and plans
