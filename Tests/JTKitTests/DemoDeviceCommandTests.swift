@@ -54,6 +54,18 @@ private var iPhone: DemoWorld.Device { builtIn[2] }
 @MainActor
 @Suite("1.17.0: demo built-in device management")
 struct DemoDeviceCommandTests {
+    @Test("1.17.2: the list names families as Apple does, and its Mac reads as a Mac")
+    func familiesAsApple() async throws {
+        let devices = try await DemoAppleRig().client.appleManagedDevices()
+        for device in builtIn {
+            let managed = try #require(devices[device.serial])
+            #expect(managed.productFamily == device.family.managedFamily)
+            #expect(managed.isMac == (device.family == .mac))
+        }
+        #expect(DemoWorld.Family.allCases.map(\.managedFamily)
+                == ["PRODUCT_FAMILY_MAC", "PRODUCT_FAMILY_IPHONE", "PRODUCT_FAMILY_IPAD"])
+    }
+
     @Test func theDevicesAreOptIn() async throws {
         #expect(builtIn.map(\.number) == [43, 44, 45])
         #expect(builtIn.map(\.family) == [.mac, .iPad, .iPhone])
@@ -128,7 +140,7 @@ struct DemoDeviceCommandTests {
         let stranger = DemoWorld.devices[0]
         let result = try await rig.send(.wipeComputer, [stranger])
         // as Apple answers: no execution to follow, no reason (1.17.1)
-        #expect(result.outcomes.map(\.outcome) == [.rejected(ABM.unexplainedRejection)])
+        #expect(result.outcomes.map(\.outcome) == [.rejected(nil)])
         #expect(result.executions.isEmpty && result.warning == nil)
     }
 

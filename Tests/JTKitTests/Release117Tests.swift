@@ -402,7 +402,7 @@ struct AppleCommandExecutionTests {
     @Test func everyDeviceRejected() async throws {
         let rig = AppleRig(Apple.server { isSend($0) ? created(type: "ERASE_DEVICE", accepted: 0, rejected: 1) : nil })
         let result = try await rig.client.send(.wipeComputer, to: [mac], approval: try approve(.wipeComputer, [mac], on: rig.client))
-        #expect(result.outcomes.map(\.outcome) == [.rejected(ABM.unexplainedRejection)])
+        #expect(result.outcomes.map(\.outcome) == [.rejected(nil)])
         #expect(rig.api.filter(isStatus).isEmpty)
     }
 
@@ -412,11 +412,11 @@ struct AppleCommandExecutionTests {
         let target = MDMCommand.Target.appleBusiness(serial: "ZZTESTPAD001", kind: .mobileDevice, supervised: true)
         let result = try await rig.client.send(.disableLostMode, to: [target],
                                                approval: try approve(.disableLostMode, [target], on: rig.client))
-        #expect(result.outcomes.map(\.outcome) == [.rejected(ABM.unexplainedRejection)])
+        #expect(result.outcomes.map(\.outcome) == [.rejected(nil)])
         #expect(result.warning == nil && result.executions.isEmpty)
         #expect(rig.api.filter(isStatus).isEmpty)
-        #expect(MDMCommand.Outcome.rejected(ABM.unexplainedRejection).line
-                == "Apple Business didn’t accept it: no reason was given. A device that has only just enrolled can take a few minutes to appear in Apple Business; try again shortly.")
+        #expect(MDMCommand.Outcome.rejected(nil).line
+                == "Apple Business didn’t accept it and gave no reason. This happens when a device has only just enrolled, or when a Mac is already locked or has a lock waiting.")
     }
 
     @Test func anAnswerWithoutExecutionThatRejectsNothingStaysSent() async throws {

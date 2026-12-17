@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.17.2 (2026-12-17)
+A patch release. Nothing to change in code written for 1.17.1.
+
+### Fixed
+- **A Mac in Apple’s built-in device management is a Mac:** `ABM.ManagedDevice.isMac` now reads Apple’s
+  `PRODUCT_FAMILY_MAC`, the family name `v1/mdmDevices` uses; only `MAC` was read before, so every Mac there counted as
+  an iPhone or iPad. Demo mode’s list now names families as Apple does (`DemoWorld.Family.managedFamily`).
+- **A server error for a device’s details is answered at once:** `appleManagedDeviceDetails(id:)` throws the new
+  `ABM.ManagedDetailsUnavailable` (with Apple’s status) on HTTP 5xx instead of retrying after 5, 15 and 45 s. Apple
+  answers this way for as long as a Mac is locked or being erased. A 404 is still nil.
+
+### Changed
+- **A command Apple rejects without a reason** is now `.rejected(nil)`, and its line is the whole of
+  `ABM.unexplainedRejection`: “Apple Business didn’t accept it and gave no reason. This happens when a device has only
+  just enrolled, or when a Mac is already locked or has a lock waiting.” A rejection with Apple’s reason reads as
+  before.
+
 ## 1.17.1 (2026-12-16)
 A patch release. Nothing to change in code written for 1.17.0.
 

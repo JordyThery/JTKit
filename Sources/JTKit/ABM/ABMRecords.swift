@@ -186,7 +186,15 @@ extension ABM {
             self.productFamily = productFamily
         }
 
-        public var isMac: Bool { productFamily?.uppercased() == "MAC" }
+        /// Whether it is a Mac. Apple's list of built-in managed devices
+        /// names the family `PRODUCT_FAMILY_MAC` (1.17.2); `MAC` is kept for
+        /// the organization's own device records' spelling.
+        public var isMac: Bool {
+            switch productFamily?.uppercased() {
+            case "PRODUCT_FAMILY_MAC", "MAC": true
+            default: false
+            }
+        }
     }
 
     /// The management state of one device under Apple’s built-in
@@ -238,6 +246,18 @@ extension ABM {
             case "UNLOCKED": false
             default: nil
             }
+        }
+    }
+
+    /// Apple answered a server error for a built-in managed device’s details
+    /// (1.17.2). Not retried: Apple answers this way while a Mac is locked or
+    /// being erased. The app words it for its device.
+    public struct ManagedDetailsUnavailable: Error, Sendable, Hashable {
+        /// Apple’s HTTP status, 500 to 599.
+        public var status: Int
+
+        public init(status: Int) {
+            self.status = status
         }
     }
 

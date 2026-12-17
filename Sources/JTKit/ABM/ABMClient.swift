@@ -349,10 +349,16 @@ extension ABM {
         }
 
         /// One enrolled device’s management state; nil when it is gone.
+        ///
+        /// Throws `ManagedDetailsUnavailable` at once, without retrying, when
+        /// Apple answers a server error (1.17.2): it does so for a Mac that is
+        /// locked or being erased, for as long as that lasts.
         public func appleManagedDeviceDetails(id: String) async throws -> ManagedDeviceDetail? {
-            guard let data = try await getUnlessNotFound("v1/mdmDevices/\(try RequestPathSegment.checked(id))/details",
-                                                         recordsBodies: true) else { return nil }
-            return try decode(Single<Attributes<ManagedDeviceDetail>>.self, from: data).data.attributes
+            let path = "v1/mdmDevices/\(try RequestPathSegment.checked(id))/details"
+            guard let response = try await sendUnlessNotFound(HTTPRequest(path: path, recordsBodies: true,
+                                                                          serverErrorIsAnAnswer: true)) else { return nil }
+            guard (200..<300).contains(response.status) else { throw ManagedDetailsUnavailable(status: response.status) }
+            return try decode(Single<Attributes<ManagedDeviceDetail>>.self, from: response.data).data.attributes
         }
 
         // MARK: - History

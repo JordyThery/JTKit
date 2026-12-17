@@ -179,11 +179,11 @@ extension ABM {
         }
     }
 
-    /// Why Apple didn’t accept a command, when it says nothing (1.17.1):
-    /// “Apple Business didn’t accept it: no reason was given. …”. Apple
-    /// answers this way for a device that enrolled only minutes ago, before
-    /// its device details appear.
-    public static let unexplainedRejection = "no reason was given. A device that has only just enrolled can take a few minutes to appear in Apple Business; try again shortly."
+    /// Why Apple didn’t accept a command, when it says nothing: the whole
+    /// line of `MDMCommand.Outcome.rejected(nil)` (1.17.2). Apple answers
+    /// this way for a device that enrolled only minutes ago, and for a Mac
+    /// that is already locked or has a lock waiting.
+    public static let unexplainedRejection = "Apple Business didn’t accept it and gave no reason. This happens when a device has only just enrolled, or when a Mac is already locked or has a lock waiting."
 
     /// Apple’s counts from an answer that has no execution to follow (no ID)
     /// (1.17.1): Apple answers 201 with no ID, `devicesAccepted` 0 and
@@ -349,7 +349,7 @@ extension ABM.Client {
                     // every device rejected, with nothing to follow (1.17.1)
                     let rejection = ABM.uncountedRejection(from: response.data)
                     if rejection.rejected == group.count {
-                        for serial in group { setAll(serial, .rejected(rejection.error ?? ABM.unexplainedRejection)) }
+                        for serial in group { setAll(serial, .rejected(rejection.error)) }
                         continue
                     }
                     // accepted, but no execution to follow
@@ -362,7 +362,7 @@ extension ABM.Client {
                                                        devicesRejected: execution.devicesRejected))
                 for serial in group {
                     setAll(serial, execution.devicesRejected == group.count
-                           ? .rejected(execution.error ?? ABM.unexplainedRejection) : .sent)
+                           ? .rejected(execution.error) : .sent)
                 }
             } catch is CancellationError {
                 stoppedBeforeSending = true

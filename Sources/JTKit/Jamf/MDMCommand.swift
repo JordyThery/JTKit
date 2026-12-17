@@ -876,7 +876,8 @@ extension MDMCommand {
         /// warning, never a failure: a device that is off answers later.
         case waitingForDevice
         /// Apple Business didn’t accept it for this device; Apple’s reason
-        /// when it gave one. Nothing was sent to the device.
+        /// when it gave one, nil when it gave none (1.17.2: then the line is
+        /// `ABM.unexplainedRejection`). Nothing was sent to the device.
         case rejected(String?)
         /// Apple Business answered with a server error or not at all: the
         /// command may have been sent. Never repeated, never counted as sent
@@ -1043,7 +1044,7 @@ extension MDMCommand.Outcome {
         case .acknowledged: "acknowledged."
         case .waitingForDevice: "waiting for the device."
         case .rejected(let reason?): "Apple Business didn’t accept it: \(reason)"
-        case .rejected(nil): "Apple Business didn’t accept it."
+        case .rejected(nil): ABM.unexplainedRejection
         case .unconfirmed: MDMCommand.unconfirmedMessage
         case .reported(let status): "Apple Business reports “\(status)”."
         default: nil

@@ -17,6 +17,17 @@ public nonisolated enum DemoWorld {
         case mac = "Mac"
         case iPhone
         case iPad
+
+        /// The family as Apple's list of built-in managed devices names it
+        /// (`v1/mdmDevices`, Apple's `ProductFamily`), unlike the
+        /// organization's device records (`rawValue`).
+        public var managedFamily: String {
+            switch self {
+            case .mac: "PRODUCT_FAMILY_MAC"
+            case .iPhone: "PRODUCT_FAMILY_IPHONE"
+            case .iPad: "PRODUCT_FAMILY_IPAD"
+            }
+        }
     }
 
     public enum Organization: String, Sendable, Hashable, CaseIterable {

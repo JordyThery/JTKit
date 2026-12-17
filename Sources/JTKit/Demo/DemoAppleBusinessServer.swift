@@ -455,7 +455,7 @@ extension DemoAppleBusinessServer {
 
     func managedAttributes(_ device: Managed) -> [String: Any] {
         ["serialNumber": device.device.serial, "deviceName": device.device.name,
-         "productFamily": device.device.family.rawValue, "deviceModel": device.device.model]
+         "productFamily": device.device.family.managedFamily, "deviceModel": device.device.model]
     }
 
     func managedDetail(_ device: Managed) -> [String: Any] {
