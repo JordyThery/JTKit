@@ -288,6 +288,11 @@ extension JamfPro {
         public static let readSMTPServer: Privilege = "Read SMTP Server"
         public static let updateSMTPServer: Privilege = "Update SMTP Server"
         public static let updateSelfService: Privilege = "Update Self Service"
+        // The Self Service icon upload (`POST /v1/icon`) takes any one of these
+        // or Update Self Service (Jamf Pro 11.35.0's API description).
+        public static let createSelfServiceBookmarks: Privilege = "Create Self Service Bookmarks"
+        public static let updateSelfServiceBookmarks: Privilege = "Update Self Service Bookmarks"
+        public static let updateMobileDeviceSelfService: Privilege = "Update Mobile Device Self Service"
         public static let readReEnrollment: Privilege = "Read Re-enrollment"
         public static let updateReEnrollment: Privilege = "Update Re-enrollment"
         public static let updateLocalAdminPasswordSettings: Privilege = "Update Local Admin Password Settings"

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `JamfPro.Privilege` names for the Self Service icon upload (`POST /v1/icon`), which takes any one of four
+  privileges: `createSelfServiceBookmarks`, `updateSelfServiceBookmarks` and `updateMobileDeviceSelfService`, next to the
+  existing `updateSelfService`.
+
 ## 2.0.1 (2026-12-18)
 
 ### Changed

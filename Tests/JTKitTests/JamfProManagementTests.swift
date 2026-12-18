@@ -287,6 +287,9 @@ struct PrivilegeTableTests {
         "View License Serial": "deprecated: Jamf Pro names it View License Serial Numbers",
         "View License Serial Numbers": "Classic API (licensed software's serial numbers)",
         "Send Blank Push": "deprecated: not a Jamf Pro privilege",
+        "Create Self Service Bookmarks": "POST /v1/icon (any one of four), from Jamf Pro 11.35.0's description; no icon path in this one",
+        "Update Self Service Bookmarks": "POST /v1/icon (any one of four), from Jamf Pro 11.35.0's description; no icon path in this one",
+        "Update Mobile Device Self Service": "POST /v1/icon (any one of four), from Jamf Pro 11.35.0's description; no icon path in this one",
     ]
 
     /// Table entries for objects only the Classic API serves (JamfMigrator
@@ -409,6 +412,18 @@ struct PrivilegeTableTests {
         #expect(Self.privilegeNames.count == 525)
         for name in Self.table where !Self.deprecated.contains(name) {
             #expect(Self.privilegeNames.contains(name), "“\(name)” isn’t a Jamf Pro 11.33.1 privilege: renamed or misspelt?")
+        }
+    }
+
+    @Test("The Self Service icon upload's privileges are in the table, with Jamf Pro's names")
+    func iconUploadPrivileges() {
+        let icon: [JamfPro.Privilege] = [.createSelfServiceBookmarks, .updateSelfServiceBookmarks,
+                                         .updateSelfService, .updateMobileDeviceSelfService]
+        #expect(icon.map(\.rawValue) == ["Create Self Service Bookmarks", "Update Self Service Bookmarks",
+                                         "Update Self Service", "Update Mobile Device Self Service"])
+        for privilege in icon {
+            #expect(Self.privilegeNames.contains(privilege.rawValue), "“\(privilege.rawValue)” isn’t a Jamf Pro privilege")
+            #expect(Self.table.contains(privilege.rawValue))
         }
     }
 
