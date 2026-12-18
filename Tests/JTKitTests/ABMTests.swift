@@ -775,7 +775,7 @@ struct ABMActivityTests {
             }
         }
         #expect(refusal(try ABM.Activity(.release, serials: ["A"]), .school) == "Apple School Manager can’t release devices from the organization.")
-        #expect(refusal(try ABM.Activity(.assign, serials: ["A"])) == "Assign to “the Selected MDM Server” needs an MDM server.")
+        #expect(refusal(try ABM.Activity(.assign, serials: ["A"])) == "Assign to “the Selected Device Management Service” needs a device management service.")
         #expect(refusal(try ABM.Activity(.updateMigrationDeadline, serials: ["A"])) == "Update Migration Deadline needs a migration deadline.")
         #expect(refusal(try ABM.Activity(.updateMigrationDeadline, serials: ["A"], deadline: now.addingTimeInterval(91 * 86400)))
                 == "Apple Business won’t accept a migration deadline more than 90 days from now.")
@@ -806,7 +806,7 @@ struct ABMActivityTests {
     func texts() {
         let release = ABM.ActivityType.release.confirmation(serials: ["C02"], organization: "Lab Org", service: .business)
         #expect(release.title == "Release from Organization — C02")
-        #expect(release.message == "The device will be removed from your organization and can no longer be assigned to an MDM server. This can’t be undone through the API.")
+        #expect(release.message == "The device will be removed from your organization and can no longer be assigned to a device management service. This can’t be undone through the API.")
         #expect(release.actionTitle == "Release from Organization")
         let assign = ABM.ActivityType.assign.confirmation(serials: ["A", "B"], organization: "Lab Org", service: .school, server: "Jamf Pro",
                                                           explanation: "1 device is released and is skipped.")

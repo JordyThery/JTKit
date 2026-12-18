@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.1 (2026-12-18)
+
+### Changed
+- **Apple Business and Apple School Manager writes say “device management service”**, the term both of Apple’s guides
+  use, instead of “MDM server”: the titles of `ABM.ActivityType` (“Unassign from Device Management Service”, “Assign to
+  “the Selected Device Management Service””, Migrate), their consequences, and the refusal of a write without one. Only
+  text changed; API names, identifiers and request bodies are the same.
+
 ## 2.0.0 (2026-12-18)
 A major release: approvals are required in more places, so code written for 1.17 needs the changes under “Breaking”.
 

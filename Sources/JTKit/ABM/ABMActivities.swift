@@ -51,10 +51,10 @@ extension ABM {
         /// The action, as the dialog’s title and button word it.
         public func title(server: String? = nil) -> String {
             switch self {
-            case .assign: "Assign to “\(server ?? "the Selected MDM Server")”"
-            case .unassign: "Unassign from MDM Server"
+            case .assign: "Assign to “\(server ?? "the Selected Device Management Service")”"
+            case .unassign: "Unassign from Device Management Service"
             case .release: "Release from Organization"
-            case .assignWithMigrationDeadline: "Migrate to “\(server ?? "the Selected MDM Server")”"
+            case .assignWithMigrationDeadline: "Migrate to “\(server ?? "the Selected Device Management Service")”"
             case .updateMigrationDeadline: "Update Migration Deadline"
             case .cancelMigration: "Cancel Migration"
             }
@@ -73,16 +73,16 @@ extension ABM {
             switch self {
             case .assign:
                 return one
-                    ? "Apple processes MDM server assignments asynchronously, so allow a moment before the new state appears."
+                    ? "Apple processes device management service assignments asynchronously, so allow a moment before the new state appears."
                     : "Devices that are released or not in \(service.portal) are skipped. Apple processes assignments asynchronously."
             case .unassign:
                 return one
-                    ? "The device stays in your organization but is no longer assigned to any MDM server, so it won’t enroll automatically until it is assigned again."
-                    : "The devices stay in your organization but are no longer assigned to any MDM server, so they won’t enroll automatically until assigned again. Devices with no assignment are skipped."
+                    ? "The device stays in your organization but is no longer assigned to any device management service, so it won’t enroll automatically until it is assigned again."
+                    : "The devices stay in your organization but are no longer assigned to any device management service, so they won’t enroll automatically until assigned again. Devices with no assignment are skipped."
             case .release:
                 return one
-                    ? "The device will be removed from your organization and can no longer be assigned to an MDM server. This can’t be undone through the API."
-                    : "The devices will be removed from your organization and can no longer be assigned to an MDM server. This can’t be undone through the API."
+                    ? "The device will be removed from your organization and can no longer be assigned to a device management service. This can’t be undone through the API."
+                    : "The devices will be removed from your organization and can no longer be assigned to a device management service. This can’t be undone through the API."
             case .assignWithMigrationDeadline:
                 return one
                     ? "The \(service.portal) assignment changes immediately. Nothing is erased: the device keeps running under its current service until it migrates, and Apple prompts the user to migrate before \(due)."
@@ -94,8 +94,8 @@ extension ABM {
                 return one ? rule : rule + " Devices with no migration in progress are skipped."
             case .cancelMigration:
                 return one
-                    ? "Only the scheduled migration is canceled. The device stays assigned to \(currentServer ?? "its assigned MDM server") in \(service.portal) and keeps running under its current service. To undo the assignment as well, assign it back to the previous MDM server."
-                    : "Only the scheduled migrations are canceled. The devices stay assigned to their new MDM server in \(service.portal) and keep running under their current service. To undo the assignments as well, assign them back to the previous MDM server."
+                    ? "Only the scheduled migration is canceled. The device stays assigned to \(currentServer ?? "its assigned device management service") in \(service.portal) and keeps running under its current service. To undo the assignment as well, assign it back to the previous device management service."
+                    : "Only the scheduled migrations are canceled. The devices stay assigned to their new device management service in \(service.portal) and keep running under their current service. To undo the assignments as well, assign them back to the previous device management service."
             }
         }
 
@@ -159,7 +159,7 @@ extension ABM {
             }
             guard !serials.isEmpty else { throw refuse("No devices to send \(type.title()) to.") }
             if type.needsServer, serverID?.isEmpty ?? true {
-                throw refuse("\(type.title()) needs an MDM server.")
+                throw refuse("\(type.title()) needs a device management service.")
             }
             var attributes: [String: Any] = ["activityType": type.rawValue]
             if type.needsDeadline {

@@ -4,7 +4,7 @@ import Testing
 
 /// The same condition is said in the same sentence everywhere, and text a
 /// user sees uses the package’s terms: server URL, Private key, username,
-/// Apple Business, MDM server, “Network error:”.
+/// Apple Business, device management service, “Network error:”.
 @Suite("Text")
 struct TextTests {
     private let recorder = RequestRecorder(session: URLSession(configuration: .ephemeral), log: nil)
@@ -99,14 +99,26 @@ struct TextTests {
         #expect(ABM.rateLimit.requests == 18)
     }
 
-    @Test("Apple’s writes name Apple Business and the MDM server")
+    @Test("Apple’s writes name Apple Business and the device management service")
     func appleTerms() {
         let assign = ABM.ActivityType.assign.consequence(count: 2, service: .business)
         #expect(assign.contains("not in Apple Business"))
         let cancel = ABM.ActivityType.cancelMigration.consequence(count: 1, service: .business)
-        #expect(cancel.contains("its assigned MDM server in Apple Business"))
+        #expect(cancel.contains("its assigned device management service in Apple Business"))
         #expect(cancel.contains("is canceled"))
         #expect(ABM.ActivityType.unassign.consequence(count: 1, service: .school).contains("won’t enroll automatically"))
+
+        // Apple's term in both guides, Apple School Manager included; never "MDM server".
+        for type in ABM.ActivityType.allCases {
+            for service in [ABM.Service.business, .school] {
+                for count in [1, 2] {
+                    let texts = [type.title(), type.consequence(count: count, service: service)]
+                    #expect(texts.allSatisfy { !$0.localizedCaseInsensitiveContains("MDM server") }, "\(type) \(service) \(count)")
+                }
+            }
+        }
+        #expect(ABM.ActivityType.unassign.title() == "Unassign from Device Management Service")
+        #expect(ABM.ActivityType.assign.title() == "Assign to “the Selected Device Management Service”")
     }
 
     @Test("The bug-report export says usernames")
