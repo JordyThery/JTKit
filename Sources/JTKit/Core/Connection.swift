@@ -264,6 +264,7 @@ public nonisolated struct Connection: Identifiable, Codable, Hashable, Sendable 
         let normalized = normalizedServerAddress(address).trimmingCharacters(in: .whitespacesAndNewlines)
         if normalized.isEmpty { return "Enter the server URL, starting with https://." }
         if normalized.lowercased().hasPrefix("http://") { return httpAddressProblem }
+        if let url = URL(string: normalized), hasUserInfo(url) { return userInAddressProblem }
         return isWebAddress(normalized) ? nil : "Enter the server URL, starting with https://."
     }
 
@@ -297,10 +298,19 @@ public nonisolated struct Connection: Identifiable, Codable, Hashable, Sendable 
         return origin.url
     }
 
-    /// An `https://` address with a host.
+    /// An `https://` address with a host, and without a username or
+    /// password in it (2.1.0: such an address would put them in every log
+    /// line).
     public static func isWebAddress(_ string: String) -> Bool {
         guard let url = URL(string: string), url.scheme?.lowercased() == "https" else { return false }
-        return !(url.host() ?? "").isEmpty
+        return !(url.host() ?? "").isEmpty && !hasUserInfo(url)
+    }
+
+    /// The sentence for an address with a username or password in it (2.1.0).
+    public static let userInAddressProblem = "Leave the username and password out of the address."
+
+    static func hasUserInfo(_ url: URL) -> Bool {
+        url.user(percentEncoded: true) != nil || url.password(percentEncoded: true) != nil
     }
 
     private func trimmed(_ string: String) -> String {

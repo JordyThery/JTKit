@@ -188,7 +188,8 @@ public nonisolated enum JamfSchool {
         while text.hasSuffix("/") { text.removeLast() }
         if text.lowercased().hasSuffix("/api") { text.removeLast(4) }
         while text.hasSuffix("/") { text.removeLast() }
-        guard let url = URL(string: text), url.scheme?.lowercased() == "https", !(url.host() ?? "").isEmpty else { return nil }
+        guard let url = URL(string: text), url.scheme?.lowercased() == "https", !(url.host() ?? "").isEmpty,
+              !Connection.hasUserInfo(url) else { return nil }
         return url
     }
 }

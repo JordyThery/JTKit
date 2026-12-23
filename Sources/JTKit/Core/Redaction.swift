@@ -125,7 +125,13 @@ public nonisolated enum Redaction {
     /// The address with the values of secret query parameters hidden.
     /// Text, not a URL: the placeholder isn’t valid in an address.
     static func url(_ url: URL) -> String {
-        let string = url.absoluteString
+        var string = url.absoluteString
+        // a username and password in the address never reach a log (2.1.0)
+        if Connection.hasUserInfo(url), var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            components.user = nil
+            components.password = nil
+            string = components.string ?? string
+        }
         guard let questionMark = string.firstIndex(of: "?") else { return string }
         var query = String(string[string.index(after: questionMark)...])
         var fragment = ""

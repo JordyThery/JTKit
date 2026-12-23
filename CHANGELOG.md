@@ -10,7 +10,7 @@
   and a failed read before the command stay plain failures.
 
 ### Added
-- `MDMCommand.unconfirmedMessage(on:detail:)`.
+- `MDMCommand.unconfirmedMessage(on:detail:)`, `Connection.userInAddressProblem`.
 - `JamfPro.Privilege` names for the Self Service icon upload (`POST /v1/icon`), which takes any one of four
   privileges: `createSelfServiceBookmarks`, `updateSelfServiceBookmarks` and `updateMobileDeviceSelfService`, next to the
   existing `updateSelfService`.
@@ -19,6 +19,9 @@
 - **The bug-report export masks every serial number in a filter:** after a serial or UDID key
   (`hardware.serialNumber==`, `serialNumber=in=(…)`, `filter[serialNumber]=`), every value is a device identifier,
   also a serial of letters only and one typed in lowercase.
+- **A server address with a username or password in it is refused** (`Connection.addressProblem` says “Leave the
+  username and password out of the address.”, new `Connection.userInAddressProblem`; `isWebAddress`, `jamfBaseURL`,
+  `serverOrigin` and `JamfSchool.baseURL` don’t accept it), and the activity log drops the user part of any address.
 
 ## 2.0.1 (2026-12-18)
 

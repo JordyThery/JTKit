@@ -141,3 +141,24 @@ struct FilterSerialTests {
                 == ["QWERTYUIOP"])
     }
 }
+
+@Suite("2.1.0: an address with a username and password in it isn’t used")
+struct UserInAddressTests {
+    @Test func refusedForJamfProAndJamfSchool() {
+        let address = "https://admin:s3cretPassw0rd@jamf.example.com"
+        #expect(Connection.addressProblem(address) == Connection.userInAddressProblem)
+        #expect(Connection.addressProblem("admin@jamf.example.com") == Connection.userInAddressProblem)
+        #expect(!Connection.isWebAddress(address))
+        #expect(Connection.serverOrigin(address) == nil)
+        #expect(JamfSchool.baseURL("admin:s3cretPassw0rd@school.jamf.example") == nil)
+        #expect(Connection.addressProblem("https://jamf.example.com") == nil)
+    }
+
+    @Test func theLogNeverShowsThem() throws {
+        let url = try #require(URL(string: "https://admin:s3cretPassw0rd@jamf.example.com/api/v1/ping?x=1"))
+        let text = Redaction.url(url)
+        #expect(!text.contains("s3cretPassw0rd"))
+        #expect(!text.contains("admin"))
+        #expect(text.hasPrefix("https://jamf.example.com/api/v1/ping"))
+    }
+}
