@@ -210,7 +210,8 @@ public nonisolated struct ContentCacheStatus: Hashable, Sendable {
     }
 
     private static func bytes(_ text: String?) -> Int64? {
-        text.flatMap { Int64($0) ?? Double($0).map { Int64($0) } }
+        // a value outside Int64’s range, `nan` or `inf` is nil, never a crash (2.1.0)
+        text.flatMap { Int64($0) ?? Double($0).flatMap { $0.isFinite ? Int64(exactly: $0.rounded(.towardZero)) : nil } }
     }
 
     private static func limit(_ text: String?) -> Int64? { bytes(text).flatMap { $0 > 0 ? $0 : nil } }
@@ -221,7 +222,7 @@ public nonisolated struct ContentCacheStatus: Hashable, Sendable {
     static func percent(_ text: String?) -> Int? {
         guard let text, let value = Double(text), value.isFinite, value >= 0 else { return nil }
         if text.contains("."), value <= 1 { return Int((value * 100).rounded()) }
-        return Int(value.rounded())
+        return Int(exactly: value.rounded())
     }
 
     static func info(_ items: [DDMStatusItem]) -> Info {

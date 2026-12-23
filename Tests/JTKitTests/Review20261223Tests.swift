@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import JTKit
+@testable import JTKitContentCaching
 import JTKitTestSupport
 
 // Review of 23 December 2026 (2.1.0). Made-up serials and hosts; no real network.
@@ -303,5 +304,28 @@ struct RejectedTokenTests {
                               recorder: RequestRecorder(session: server.session, log: nil), sleep: { _ in })
         _ = try await http.send(HTTPRequest(path: "a"))
         #expect(source.rejected.value == ["tok-A"])
+    }
+}
+
+@Suite("2.1.0: a number outside Int’s range is nil, never a crash")
+struct HugeNumberTests {
+    @Test func losslessInt() throws {
+        let json = try LosslessJSON(data: Data(#"{"a":1e30,"b":1e400,"c":42,"d":12.9}"#.utf8))
+        #expect(json["a"]?.int == nil)
+        #expect(json["b"]?.int == nil)
+        #expect(json["c"]?.int == 42)
+        #expect(json["d"]?.int == 12)
+    }
+
+    @Test func contentCacheValues() {
+        for value in ["nan", "inf", "18446744073709551616", "1e30"] {
+            let status = JamfPro.ContentCacheStatus(items: [
+                JamfPro.StatusItem(key: "content-cache.info.cache-used", value: value, lastUpdateTime: "2026-11-25T09:13:50.91"),
+                JamfPro.StatusItem(key: "content-cache.info.cache-status", value: "OK", lastUpdateTime: "2026-11-25T09:13:50.91"),
+            ])
+            #expect(status?.info?.cacheUsed == nil)
+            #expect(JamfPro.ContentCacheStatus.percent(value) == nil)
+        }
+        #expect(JamfPro.ContentCacheStatus.percent("0.15") == 15)
     }
 }

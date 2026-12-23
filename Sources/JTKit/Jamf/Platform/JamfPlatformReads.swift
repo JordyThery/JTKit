@@ -84,7 +84,7 @@ extension LosslessJSON {
 
     var int: Int? {
         switch self {
-        case .number(let number): number.intValue ?? Double(number.literal).map { Int($0) }
+        case .number(let number): number.intValue ?? Double(number.literal).flatMap { $0.isFinite ? Int(exactly: $0.rounded(.towardZero)) : nil }
         case .string(let value): Int(value)
         default: nil
         }
