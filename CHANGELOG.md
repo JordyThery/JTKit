@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Changed
+- **`Graph.Client.intuneDevicesBySerial()` picks the record that synced last** when Intune holds several for one serial
+  (before: the first listed, which could be the old record of a re-enrolled device).
 - **A command that reached the server and then got a 5xx answer, timed out or lost its connection is reported as “may
   have been sent”** on Jamf Pro, Jamf School and Intune, as Apple Business commands already were: the device’s outcome
   is `.failed(MDMCommand.unconfirmedMessage(on:detail:))`, e.g. “Jamf Pro didn’t confirm the command (HTTP 504). It may
@@ -11,6 +13,9 @@
 
 ### Added
 - `MDMCommand.unconfirmedMessage(on:detail:)`, `Connection.userInAddressProblem`.
+- **Several records with one serial number on one server are no longer hidden:** `JamfPro.Batch.otherRecords` and
+  `recordCount(serial:)` list the records after the first, and `Graph.Client.intuneDeviceRecordsBySerial()` returns every
+  Intune record per serial, the one that synced last first.
 - `BearerTokenSource.forgetToken(rejected:)`, with a default that forgets any token; JTKit’s three token providers
   forget only the rejected one.
 - `JamfPro.Privilege` names for the Self Service icon upload (`POST /v1/icon`), which takes any one of four

@@ -329,3 +329,37 @@ struct HugeNumberTests {
         #expect(JamfPro.ContentCacheStatus.percent("0.15") == 15)
     }
 }
+
+@MainActor
+@Suite("2.1.0: two records with one serial on one connection are both known")
+struct TwoRecordsOneSerialTests {
+    @Test func jamfProBatchKeepsTheOthers() async throws {
+        let server = MockServer { request in
+            guard request.method == "GET" else { return .json(404, "{}") }
+            return .json(200, #"""
+            {"totalCount":3,"results":[
+              {"id":"11","udid":"A","hardware":{"serialNumber":"ZZTESTMAC001"}},
+              {"id":"12","udid":"B","hardware":{"serialNumber":"ZZTESTMAC001"}},
+              {"id":"13","udid":"C","hardware":{"serialNumber":"ZZTESTMAC002"}}]}
+            """#)
+        }
+        let batch = try await jamfPro(server).computers(serials: ["ZZTESTMAC001", "ZZTESTMAC002"], sections: [.hardware])
+        #expect(batch.records["ZZTESTMAC001"]?.id == "11")
+        #expect(batch.otherRecords["ZZTESTMAC001"]?.map(\.id) == ["12"])
+        #expect(batch.otherRecords["ZZTESTMAC002"] == nil)
+        #expect(batch.recordCount(serial: "zztestmac001") == 2)
+        #expect(batch.recordCount(serial: "ZZTESTMAC002") == 1)
+    }
+
+    @Test func intunePrefersTheRecordThatSyncedLast() {
+        let old = Graph.ManagedDevice(id: "old", serialNumber: "ZZTESTPAD001")
+        var oldRecord = old
+        oldRecord.lastSyncDateTime = "2026-11-20T08:00:00Z"
+        var newRecord = Graph.ManagedDevice(id: "new", serialNumber: "zztestpad001")
+        newRecord.lastSyncDateTime = "2026-12-22T08:00:00Z"
+        var never = Graph.ManagedDevice(id: "never", serialNumber: "ZZTESTPAD001")
+        never.lastSyncDateTime = "0001-01-01T00:00:00Z"
+        let grouped = Graph.Client.newestBySerial([oldRecord, never, newRecord])
+        #expect(grouped["ZZTESTPAD001"]?.map(\.id) == ["new", "old", "never"])
+    }
+}

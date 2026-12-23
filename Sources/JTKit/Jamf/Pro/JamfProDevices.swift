@@ -401,10 +401,22 @@ extension JamfPro {
         public var records: [String: Record]
         /// Serials that couldn’t be looked up, by serial number in capitals.
         public var failures: [String: JamfPlatform.APIError]
+        /// The other records with the same serial on this server (2.1.0), in
+        /// the order Jamf Pro listed them, e.g. a Mac whose logic board was
+        /// replaced. Only serials with more than one record are in it.
+        public var otherRecords: [String: [Record]]
 
-        public init(records: [String: Record] = [:], failures: [String: JamfPlatform.APIError] = [:]) {
+        public init(records: [String: Record] = [:], failures: [String: JamfPlatform.APIError] = [:],
+                    otherRecords: [String: [Record]] = [:]) {
             self.records = records
             self.failures = failures
+            self.otherRecords = otherRecords
+        }
+
+        /// How many records this server holds for the serial (2.1.0).
+        public func recordCount(serial: String) -> Int {
+            let key = serial.uppercased()
+            return (records[key] == nil ? 0 : 1) + (otherRecords[key]?.count ?? 0)
         }
     }
 
@@ -716,13 +728,15 @@ extension JamfPlatform.Client {
             Array(wanted[$0..<min($0 + JamfPro.batchSize, wanted.count)])
         }
 
-        typealias ChunkResult = (records: [String: Record], failures: [String: JamfPlatform.APIError])
+        typealias ChunkResult = (records: [String: Record], failures: [String: JamfPlatform.APIError], others: [String: [Record]])
         @Sendable func read(_ chunk: [String]) async throws -> ChunkResult {
+            // the first record per serial, and the others with it (2.1.0)
+            var others = [String: [Record]]()
             func keyed(_ records: [Record]) -> [String: Record] {
                 var found = [String: Record]()
                 for record in records {
-                    guard let key = serial(record)?.uppercased(), chunk.contains(key), found[key] == nil else { continue }
-                    found[key] = record
+                    guard let key = serial(record)?.uppercased(), chunk.contains(key) else { continue }
+                    if found[key] == nil { found[key] = record } else { others[key, default: []].append(record) }
                 }
                 return found
             }
@@ -755,7 +769,7 @@ extension JamfPlatform.Client {
             } catch let error as JamfPlatform.APIError {
                 failed = Dictionary(uniqueKeysWithValues: chunk.map { ($0, error) })
             }
-            return (found, failed)
+            return (found, failed, others)
         }
 
         try await withThrowingTaskGroup(of: ChunkResult.self) { group in
@@ -770,6 +784,7 @@ extension JamfPlatform.Client {
             while let chunkResult = try await group.next() {
                 result.records.merge(chunkResult.records) { first, _ in first }
                 result.failures.merge(chunkResult.failures) { first, _ in first }
+                result.otherRecords.merge(chunkResult.others) { first, _ in first }
                 startNext()
             }
         }

@@ -154,17 +154,45 @@ extension Graph.Client {
                        version: .v1, recordsBodies: true)
     }
 
-    /// `intuneDevices()` keyed by upper-cased serial number. The first
-    /// record wins (the same hardware enrolled twice); devices without a
-    /// serial are left out.
+    /// `intuneDevices()` keyed by upper-cased serial number. With several
+    /// records for one serial (the same hardware enrolled again, before
+    /// Intune’s cleanup rule removes the old record), the one that synced
+    /// last (2.1.0; before, the first listed). Devices without a serial are
+    /// left out. `intuneDeviceRecordsBySerial()` has every record.
     public func intuneDevicesBySerial() async throws -> [String: Graph.ManagedDevice] {
-        var bySerial = [String: Graph.ManagedDevice]()
-        for device in try await intuneDevices() {
+        Self.newestBySerial(try await intuneDevices()).compactMapValues(\.first)
+    }
+
+    /// Every record per upper-cased serial number (2.1.0), the one that
+    /// synced last first; a record without a sync date last.
+    public func intuneDeviceRecordsBySerial() async throws -> [String: [Graph.ManagedDevice]] {
+        Self.newestBySerial(try await intuneDevices())
+    }
+
+    static func newestBySerial(_ devices: [Graph.ManagedDevice]) -> [String: [Graph.ManagedDevice]] {
+        var bySerial = [String: [Graph.ManagedDevice]]()
+        for device in devices {
             guard let serial = device.serialNumber, !serial.isEmpty else { continue }
-            let key = serial.uppercased()
-            if bySerial[key] == nil { bySerial[key] = device }
+            bySerial[serial.uppercased(), default: []].append(device)
         }
-        return bySerial
+        func synced(_ device: Graph.ManagedDevice) -> Date? {
+            guard let text = device.lastSyncDateTime else { return nil }
+            let date = (try? Date(text, strategy: .iso8601))
+                ?? (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            // Graph’s "never synced" value
+            return date.flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
+        }
+        // stable: records synced at the same moment keep Graph’s order
+        return bySerial.mapValues { records in
+            records.enumerated().sorted { a, b in
+                switch (synced(a.element), synced(b.element)) {
+                case let (x?, y?) where x != y: x > y
+                case (.some, nil): true
+                case (nil, .some): false
+                default: a.offset < b.offset
+                }
+            }.map(\.element)
+        }
     }
 
     /// Test Connection of an Intune connection: reads one managed device,
