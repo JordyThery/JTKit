@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Demo mode answers `GET pro/v2/mobile-device-groups`** on the demo Jamf Pro servers, in the same shape as v1, which Jamf deprecated on 2026-05-28. v1 still answers.
+
 ## 2.1.0 (2026-12-23)
 
 ### Changed

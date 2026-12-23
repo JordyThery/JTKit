@@ -138,6 +138,9 @@ struct DemoJamfProSetupTests {
         #expect(computers.allSatisfy { $0["id"] is String && $0["name"] is String })
         let mobiles = try #require(try json(try await send(source, "GET", "pro/v1/mobile-device-groups")) as? [[String: Any]])
         #expect(!mobiles.isEmpty && mobiles.allSatisfy { $0["id"] is Int && $0["isSmartGroup"] is Bool })
+        // v2, which replaces the deprecated v1, answers the same list.
+        let mobilesV2 = try #require(try json(try await send(source, "GET", "pro/v2/mobile-device-groups")) as? [[String: Any]])
+        #expect(mobilesV2.map { $0["name"] as? String } == mobiles.map { $0["name"] as? String })
     }
 
     @Test("An app adds its own objects at a list path; they read back from the tenant")
