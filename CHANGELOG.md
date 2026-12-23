@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **A command refused before it reached the server is no longer reported as “may have been sent”:** a secure
+  connection that couldn’t be set up (an untrusted, expired or refused certificate, a failed handshake) or a request
+  the system wouldn’t send is a plain failure on Jamf Pro, Jamf School and Intune, as a server that couldn’t be
+  reached already was. Apple Business commands now say “Nothing was sent.” in these cases too.
+
 ## 2.1.0 (2026-12-23)
 
 ### Changed

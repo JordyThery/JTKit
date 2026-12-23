@@ -558,8 +558,15 @@ nonisolated final class RequestDispatch: @unchecked Sendable {
 
     /// Connection failures that mean the request never reached the server
     /// (Apple Business’s rule since 1.17.0, shared by every product in 2.1.0).
+    /// Also a secure connection that was never set up (a refused or untrusted
+    /// certificate, a failed handshake) or a request the system refused to
+    /// send: nothing went to the server.
     static let notReachedCodes: Set<URLError.Code> = [
         .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+        .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+        .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid,
+        .clientCertificateRejected, .clientCertificateRequired,
+        .appTransportSecurityRequiresSecureConnection, .badURL, .unsupportedURL,
     ]
 
     /// Why a write that was started may still have been carried out (2.1.0):
