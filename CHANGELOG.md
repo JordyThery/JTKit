@@ -7,6 +7,8 @@
   connection that couldn’t be set up (an untrusted, expired or refused certificate, a failed handshake) or a request
   the system wouldn’t send is a plain failure on Jamf Pro, Jamf School and Intune, as a server that couldn’t be
   reached already was. Apple Business commands now say “Nothing was sent.” in these cases too.
+- **A command refused with HTTP 401 whose new sign-in then got no answer is a plain failure**, not “may have been
+  sent”: the refused request wasn’t carried out and the next one never left the Mac.
 
 ## 2.1.0 (2026-12-23)
 

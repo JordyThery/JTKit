@@ -582,39 +582,42 @@ nonisolated final class RequestDispatch: @unchecked Sendable {
 
     static func unconfirmedDetail(of error: any Error) -> String? {
         let status: Int?
-        let transport: (code: URLError.Code, message: String)?
+        let transport: (path: String, code: URLError.Code, message: String)?
         switch error {
         case let error as JamfPlatform.APIError:
             switch error.kind {
             case let .status(code, _, _, _, _): (status, transport) = (code, nil)
-            case let .transport(_, _, code, message): (status, transport) = (nil, (code, message))
+            case let .transport(_, path, code, message): (status, transport) = (nil, (path, code, message))
             default: return nil
             }
         case let error as JamfSchool.APIError:
             switch error.kind {
             case let .status(code, _, _, _, _): (status, transport) = (code, nil)
-            case let .transport(_, _, code, message): (status, transport) = (nil, (code, message))
+            case let .transport(_, path, code, message): (status, transport) = (nil, (path, code, message))
             default: return nil
             }
         case let error as Graph.APIError:
             switch error.kind {
             case let .status(code, _, _, _, _): (status, transport) = (code, nil)
-            case let .transport(_, _, code, message): (status, transport) = (nil, (code, message))
+            case let .transport(_, path, code, message): (status, transport) = (nil, (path, code, message))
             default: return nil
             }
         case let error as HTTPError:
             switch error {
             case let .status(response, _, _, duringSignIn) where !duringSignIn: (status, transport) = (response.status, nil)
-            case let .transport(_, _, code, message): (status, transport) = (nil, (code, message))
+            case let .transport(_, path, code, message): (status, transport) = (nil, (path, code, message))
             default: return nil
             }
         case let error as URLError:
-            (status, transport) = (nil, (error.code, error.localizedDescription))
+            (status, transport) = (nil, (error.failingURL?.path ?? "", error.code, error.localizedDescription))
         default:
             return nil
         }
         if let status { return (500..<600).contains(status) ? "HTTP \(status)" : nil }
         guard let transport, !notReachedCodes.contains(transport.code), transport.code != .cancelled else { return nil }
+        // the sign-in after a 401 found no answer: the command’s own request
+        // was refused, and the next one was never sent
+        if transport.path.split(separator: "?").first?.lowercased().hasSuffix("token") == true { return nil }
         return transport.message.isEmpty ? "no answer" : transport.message
     }
 }
