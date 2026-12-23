@@ -119,6 +119,12 @@ extension JamfPlatform {
             cached = nil
         }
 
+        /// Forgets the token only when it is still the one a 401 rejected
+        /// (2.1.0), so requests in flight with an older one don’t each sign in.
+        public func forgetToken(rejected: String) async {
+            if cached?.value == rejected { cached = nil }
+        }
+
         private func signIn() async throws -> (String, Date, TimeInterval) {
             // the secret or the password never goes out in clear: an address
             // that isn’t https:// is refused before the secret is even read

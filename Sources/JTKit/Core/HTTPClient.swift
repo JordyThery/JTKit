@@ -190,11 +190,19 @@ public protocol BearerTokenSource: Sendable {
     /// sign in, e.g. to count the sign-in in a rate limit. A source that
     /// doesn’t need that uses the default, which ignores it.
     func token(beforeSigningIn: @escaping @Sendable () async throws -> Void) async throws -> String
+    /// Drops the token only when it is still `rejected` (2.1.0): after a
+    /// 401 for a request sent with an older token, the one another request
+    /// just got stays. The default forgets whatever token there is.
+    func forgetToken(rejected: String) async
 }
 
 extension BearerTokenSource {
     public func token(beforeSigningIn: @escaping @Sendable () async throws -> Void) async throws -> String {
         try await token()
+    }
+
+    public func forgetToken(rejected: String) async {
+        await forgetToken()
     }
 }
 
@@ -622,7 +630,8 @@ public actor HTTPClient {
                 return response
             case 401 where tokens != nil && !renewedToken && attempt < rules.maxAttempts:
                 renewedToken = true
-                await tokens?.forgetToken()
+                // only the token this request was sent with (2.1.0)
+                if let token { await tokens?.forgetToken(rejected: token) } else { await tokens?.forgetToken() }
                 await recorder.note(request.method, request.path,
                                     note: "HTTP 401: signing in again, attempt \(attempt + 1) of \(rules.maxAttempts).",
                                     category: "Retry", isWarning: true)

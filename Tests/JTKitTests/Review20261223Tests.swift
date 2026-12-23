@@ -267,3 +267,41 @@ struct IntuneApprovalDoorsTests {
         #expect(server.requests.count == 1)
     }
 }
+
+@MainActor
+@Suite("2.1.0: a late 401 doesn’t throw away a token another request just renewed")
+struct RejectedTokenTests {
+    @Test func providerKeepsANewerToken() async throws {
+        let count = Locked(0)
+        let server = MockServer { _ in
+            let n = count.withLock { $0 += 1; return $0 }
+            return .json(200, #"{"access_token":"tok-\#(n)","expires_in":1200,"token_type":"Bearer"}"#)
+        }
+        let tokens = try JamfPlatform.TokenProvider(connection: Connection(name: "Sandbox", service: .jamfPlatform, clientID: "client-1"),
+                                                    secret: { "s3cr3t" },
+                                                    recorder: RequestRecorder(session: server.session, log: nil))
+        #expect(try await tokens.token() == "tok-1")
+        await tokens.forgetToken(rejected: "tok-0")
+        #expect(try await tokens.token() == "tok-1")
+        await tokens.forgetToken(rejected: "tok-1")
+        #expect(try await tokens.token() == "tok-2")
+        #expect(server.requests.count == 2)
+    }
+
+    final class Source: BearerTokenSource, @unchecked Sendable {
+        let rejected = Locked([String]())
+        func token() async throws -> String { "tok-A" }
+        func forgetToken() async { rejected.withLock { $0.append("*") } }
+        func forgetToken(rejected token: String) async { rejected.withLock { $0.append(token) } }
+    }
+
+    @Test func theClientNamesTheTokenItSent() async throws {
+        let calls = Locked(0)
+        let server = MockServer { _ in calls.withLock { $0 += 1; return $0 } == 1 ? .json(401, "{}") : .json(200, "{}") }
+        let source = Source()
+        let http = HTTPClient(baseURL: URL(string: "https://api.example.com")!, tokens: source,
+                              recorder: RequestRecorder(session: server.session, log: nil), sleep: { _ in })
+        _ = try await http.send(HTTPRequest(path: "a"))
+        #expect(source.rejected.value == ["tok-A"])
+    }
+}

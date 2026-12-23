@@ -11,6 +11,8 @@
 
 ### Added
 - `MDMCommand.unconfirmedMessage(on:detail:)`, `Connection.userInAddressProblem`.
+- `BearerTokenSource.forgetToken(rejected:)`, with a default that forgets any token; JTKit’s three token providers
+  forget only the rejected one.
 - `JamfPro.Privilege` names for the Self Service icon upload (`POST /v1/icon`), which takes any one of four
   privileges: `createSelfServiceBookmarks`, `updateSelfServiceBookmarks` and `updateMobileDeviceSelfService`, next to the
   existing `updateSelfService`.
@@ -29,6 +31,8 @@
   as the clock went back, e.g. an hour for Apple’s limit per minute).
 - **An approval used for a whole send can’t also be used device by device, and the other way round**
   (`Graph.Client.send(_:to:approval:)` and `perform(_:intuneDeviceID:approval:)` with one approval).
+- **A late 401 no longer throws away a token another request just renewed:** the client forgets only the token the
+  refused request was sent with, so requests in flight sign in once, not once each (Apple counts each sign-in).
 
 ## 2.0.1 (2026-12-18)
 

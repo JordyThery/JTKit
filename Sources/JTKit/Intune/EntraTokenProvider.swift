@@ -129,6 +129,12 @@ extension Graph {
             cached = nil
         }
 
+        /// Forgets the token only when it is still the one a 401 rejected
+        /// (2.1.0), so requests in flight with an older one don’t each sign in.
+        public func forgetToken(rejected: String) async {
+            if cached?.value == rejected { cached = nil }
+        }
+
         private func signIn() async throws -> (String, Date, TimeInterval) {
             signInCount += 1
             let secret = try secret()
