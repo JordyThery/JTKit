@@ -22,6 +22,9 @@
 - **A server address with a username or password in it is refused** (`Connection.addressProblem` says “Leave the
   username and password out of the address.”, new `Connection.userInAddressProblem`; `isWebAddress`, `jamfBaseURL`,
   `serverOrigin` and `JamfSchool.baseURL` don’t accept it), and the activity log drops the user part of any address.
+- **Redaction hides more secrets:** keys such as `apikey`, `pwd`, `psk`, `pincode`, `macOsUnlockCode`, `privatekey`,
+  `recoverykey` and any key ending in `signature` (`X-Amz-Signature`); JSON escaped inside a JSON string, as in Graph’s
+  nested error messages; and an XML value in CDATA.
 
 ## 2.0.1 (2026-12-18)
 

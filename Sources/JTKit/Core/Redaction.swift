@@ -13,7 +13,16 @@ public nonisolated enum Redaction {
     /// Parts of a key that make its value a secret, found anywhere in the
     /// key once it is lowercased without `_`, `-` and `.`: `clientSecret`,
     /// `adminPassword`, `access_token`, `client_assertion`.
-    static let secretKeyParts = ["secret", "password", "passwd", "passcode", "passphrase", "credential", "token", "assertion"]
+    /// Also (2.1.0) `apikey`, `pwd`, `psk`, `pincode`, `unlockcode` (Graph’s
+    /// `macOsUnlockCode`) and keys written as one lowercase word:
+    /// `privatekey`, `recoverykey`, `accesskey`, `signingkey`, `licensekey`.
+    static let secretKeyParts = ["secret", "password", "passwd", "passcode", "passphrase", "credential", "token", "assertion",
+                                 "apikey", "pwd", "psk", "pincode", "unlockcode",
+                                 "privatekey", "recoverykey", "accesskey", "signingkey", "licensekey"]
+
+    /// A key ending in `signature` (2.1.0): `X-Amz-Signature` in a signed
+    /// download address. (Not `key` or `pin`: `monkey` and `mapping` stay.)
+    static let secretKeyEndings = ["signature"]
 
     /// Words that make a key’s value a secret only as a whole word of the
     /// key, so `apiKey`, `privateKey`, `lockPIN` and `pin_code` count but
@@ -92,6 +101,7 @@ public nonisolated enum Redaction {
         guard !normalized.isEmpty, !safeKeys.contains(normalized) else { return false }
         if secretKeys.contains(normalized) { return true }
         if secretKeyParts.contains(where: normalized.contains) { return true }
+        if secretKeyEndings.contains(where: normalized.hasSuffix) { return true }
         return keyWords(key).contains(where: secretKeyWords.contains)
     }
     static func isPersonalKey(_ key: String) -> Bool { personalKeys.contains(key.lowercased()) }
@@ -268,8 +278,11 @@ public nonisolated enum Redaction {
     private static let keyedPatterns: [NSRegularExpression] = [
         // "client_secret": "…"
         #""([A-Za-z0-9_.\-]+)"\s*:\s*"((?:[^"\\]|\\.)*)""#,
-        // <password>…</password>, also with attributes
-        #"<([A-Za-z0-9_.\-]+)(?:\s[^>]*)?>([^<]*)</\1\s*>"#,
+        // {\"client_secret\":\"…\"}: JSON escaped inside a JSON string,
+        // as in Graph’s nested error messages (2.1.0)
+        #"\\"([A-Za-z0-9_.\-]+)\\"\s*:\s*\\"((?:[^"\\]|\\[^"])*)\\""#,
+        // <password>…</password>, also with attributes, and a CDATA value (2.1.0)
+        #"<([A-Za-z0-9_.\-]+)(?:\s[^>]*)?>(<!\[CDATA\[[\s\S]*?\]\]>|[^<]*)</\1\s*>"#,
         // client_secret=… in a form or a query
         #"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]+)=([^&\s"']+)"#,
     ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }

@@ -162,3 +162,35 @@ struct UserInAddressTests {
         #expect(text.hasPrefix("https://jamf.example.com/api/v1/ping"))
     }
 }
+
+@Suite("2.1.0: the redaction backstop knows more key names and shapes")
+struct RedactionBackstopTests {
+    @Test(arguments: ["apikey", "APIKEY", "x-apikey", "pwd", "psk", "privatekey", "recoverykey", "pincode",
+                      "macOsUnlockCode", "X-Amz-Signature", "accesskey"])
+    func secretKeyNames(_ key: String) {
+        #expect(Redaction.isSecretKey(key))
+    }
+
+    @Test(arguments: ["keyID", "publicKey", "keyboard", "shipping", "monkey", "tokenType", "name", "serialNumber", "signatureVersion"])
+    func ordinaryKeyNames(_ key: String) {
+        #expect(!Redaction.isSecretKey(key))
+    }
+
+    @Test func jsonEscapedInsideAString() {
+        let text = #"{"error":{"message":"{\"client_secret\":\"Zx9-secretvalue-123\",\"code\":\"InvalidAuth\"}"}}"#
+        let redacted = Redaction.text(text)
+        #expect(!redacted.contains("Zx9-secretvalue-123"))
+        #expect(redacted.contains("InvalidAuth"))
+    }
+
+    @Test func xmlCDATAValue() {
+        let redacted = Redaction.text("<account><name>lab</name><password><![CDATA[Hunter2-long-value]]></password></account>")
+        #expect(!redacted.contains("Hunter2-long-value"))
+        #expect(redacted.contains("<name>lab</name>"))
+    }
+
+    @Test func signedQuery() throws {
+        let url = try #require(URL(string: "https://bucket.example/file.pkg?X-Amz-Credential=a&X-Amz-Signature=abcdef0123456789"))
+        #expect(!Redaction.url(url).contains("abcdef0123456789"))
+    }
+}
