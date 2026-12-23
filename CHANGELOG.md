@@ -25,6 +25,8 @@
 - **Redaction hides more secrets:** keys such as `apikey`, `pwd`, `psk`, `pincode`, `macOsUnlockCode`, `privatekey`,
   `recoverykey` and any key ending in `signature` (`X-Amz-Signature`); JSON escaped inside a JSON string, as in Graph’s
   nested error messages; and an XML value in CDATA.
+- **A rate limit never waits longer than its window** after the Mac’s clock is set back (before, it waited for as long
+  as the clock went back, e.g. an hour for Apple’s limit per minute).
 
 ## 2.0.1 (2026-12-18)
 

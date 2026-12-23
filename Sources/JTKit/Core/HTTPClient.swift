@@ -708,12 +708,15 @@ public actor HTTPClient {
         guard let rateLimit else { return }
         while true {
             let current = now()
+            // the Mac’s clock set back (2.1.0): a request "in the future" counts
+            // as sent now, so no wait is longer than the window
+            recentRequests = recentRequests.map { min($0, current) }
             recentRequests.removeAll { current.timeIntervalSince($0) >= rateLimit.window }
             guard recentRequests.count >= rateLimit.requests, let oldest = recentRequests.first else {
                 recentRequests.append(current)
                 return
             }
-            let delay = max(rateLimit.window - current.timeIntervalSince(oldest), 0) + 0.1
+            let delay = min(max(rateLimit.window - current.timeIntervalSince(oldest), 0), rateLimit.window) + 0.1
             // a limit per second waits fractions of a second all the time: a wait under a second
             // isn't worth a line in the log or the status. A longer window (Apple's per minute) logs every wait
             if rateLimit.window <= 1 && delay < Self.shortestLoggedRateWait {

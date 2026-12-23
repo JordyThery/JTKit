@@ -194,3 +194,48 @@ struct RedactionBackstopTests {
         #expect(!Redaction.url(url).contains("abcdef0123456789"))
     }
 }
+
+@Suite("2.1.0: a deadline in the hour skipped when summer time starts still has a moment")
+struct SkippedHourDeadlineTests {
+    @Test func europeAndChile() throws {
+        let brussels = try #require(TimeZone(identifier: "Europe/Brussels"))
+        let date = try #require(JamfPlatform.SoftwareUpdateBlock.deadline("2026-03-29T02:30:00", in: brussels))
+        #expect(date == Date(timeIntervalSince1970: 1_774_747_800))   // 03:30 CEST
+        let santiago = try #require(TimeZone(identifier: "America/Santiago"))
+        #expect(JamfPlatform.SoftwareUpdateBlock.deadline("2026-09-06T00:00", in: santiago) != nil)
+    }
+}
+
+@Suite("2.1.0: the rate limit’s wait is never longer than its window")
+struct RateLimitClockTests {
+    final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = Date(timeIntervalSince1970: 1_800_000_000)
+        private var slept = [Duration]()
+        var now: Date { lock.withLock { value } }
+        var sleeps: [Duration] { lock.withLock { slept } }
+        func set(_ date: Date) { lock.withLock { value = date } }
+        func sleep(_ duration: Duration) {
+            lock.withLock {
+                slept.append(duration)
+                value += Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+            }
+        }
+    }
+
+    @Test func clockSetBackAnHour() async throws {
+        let server = MockServer { _ in .json(200, "{}") }
+        let clock = Clock()
+        let http = HTTPClient(baseURL: URL(string: "https://api.example.com")!, tokens: nil,
+                              recorder: RequestRecorder(session: server.session, log: nil),
+                              rateLimit: RateLimit(requests: 2, per: 60, explanation: "Two a minute"),
+                              sleep: { clock.sleep($0) }, now: { clock.now })
+        _ = try await http.send(HTTPRequest(path: "a"))
+        _ = try await http.send(HTTPRequest(path: "a"))
+        clock.set(clock.now - 3600)
+        _ = try await http.send(HTTPRequest(path: "a"))
+        #expect(server.requests.count == 3)
+        let longest = clock.sleeps.max() ?? .zero
+        #expect(longest <= .seconds(61))
+    }
+}
