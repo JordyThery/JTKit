@@ -83,9 +83,10 @@
 # file that isn’t there yet counts as "none".
 # Without --fault no fault can be on: inherited fault variables are cleared.
 #
-# Secrets: read from the login Keychain into TEST_RUNNER_* variables only,
-# never echoed, never written to a file; xcodebuild’s output goes to logs in
-# the run folder, which never contain them (tests paste, never print).
+# Secrets: read from the login Keychain into RC_SECRETS, never exported,
+# never echoed, never written to a file; only the gateway’s own environment
+# gets them. xcodebuild’s output goes to logs in the run folder, which never
+# contain them (tests paste, never print).
 
 setopt pipe_fail
 
@@ -544,7 +545,7 @@ rc_live_environment() {
     if [[ -n "${RC_LIVE_RUNNER_DIR:-}" ]]; then export TEST_RUNNER_JTKIT_LIVE_RUNNER_DIR="$RC_LIVE_RUNNER_DIR"; else unset TEST_RUNNER_JTKIT_LIVE_RUNNER_DIR; fi
     export TEST_RUNNER_JTKIT_LIVE_PREFIX="$RC_PREFIX"
     export TEST_RUNNER_JTKIT_LIVE_ROLES="${(j:,:)RC_ROLES}"
-    (( RC_PRODUCTION )) && export TEST_RUNNER_JTKIT_LIVE_INCLUDE_PRODUCTION=1
+    if (( RC_PRODUCTION )); then export TEST_RUNNER_JTKIT_LIVE_INCLUDE_PRODUCTION=1; else unset TEST_RUNNER_JTKIT_LIVE_INCLUDE_PRODUCTION; fi
     if [[ -n "$RC_FAULT" ]]; then export TEST_RUNNER_JTKIT_LIVE_FAULT="$RC_FAULT"; else unset TEST_RUNNER_JTKIT_LIVE_FAULT; fi
     # Writes (and so the sweep) only in stage 4; earlier stages read.
     export TEST_RUNNER_JTKIT_LIVE_WRITES="${1:-0}"
@@ -1039,7 +1040,7 @@ EOF
 release_check_main() {
     RC_LOCAL=0 RC_ALL_TENANTS=0 RC_PRODUCTION=0 RC_STOP_BEFORE_LIVE=0 RC_FAULT="" RC_ONLY="" RC_ONLY_KIND="" RC_ONLY_SELECTION=""
     # A fault is only ever on when --fault names it on this command line.
-    unset JTKIT_LIVE_FAULT TEST_RUNNER_JTKIT_LIVE_FAULT
+    unset JTKIT_LIVE_FAULT TEST_RUNNER_JTKIT_LIVE_FAULT TEST_RUNNER_JTKIT_LIVE_INCLUDE_PRODUCTION
     while (( $# )); do
         case "$1" in
             --local-jtkit) RC_LOCAL=1 ;;

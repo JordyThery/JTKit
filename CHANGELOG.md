@@ -35,6 +35,8 @@
   refused request was sent with, so requests in flight sign in once, not once each (Apple counts each sign-in).
 - **A number too large for an integer in an answer is read as missing instead of stopping the app** (a Platform API
   count, a content cache status value of `nan`, `inf` or beyond 64 bits). Also in `JTKitContentCaching`.
+- `release-check-lib.sh`: a `TEST_RUNNER_JTKIT_LIVE_INCLUDE_PRODUCTION` inherited from the calling shell is cleared
+  unless `--include-production` is given; the header says correctly where secrets are kept.
 
 ## 2.0.1 (2026-12-18)
 
