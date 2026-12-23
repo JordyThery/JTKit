@@ -60,7 +60,7 @@ Microsoft Entra ID sign-in and Intune managed devices and device actions through
 
 ### Apple Business and Apple School Manager
 
-One client for both: devices, MDM servers, assignments, AppleCare coverage, Activation Lock and activities, paced to 18 requests a minute, below Apple’s limit of about 20 per organization. In Apple Business, device commands through its built-in device management (Lock, Wipe, Clear Passcode and Lost Mode), each confirmed for one organization and sent once. Writes such as Release from Organization take their confirmation too, for one organization and once, and are refused under tests.
+One client for both: devices, device management services, assignments, AppleCare coverage, Activation Lock and activities, paced to 18 requests a minute, below Apple’s limit of about 20 per organization. In Apple Business, device commands through its built-in device management (Lock, Wipe, Clear Passcode and Lost Mode), each confirmed for one organization and sent once. Writes such as Release from Organization take their confirmation too, for one organization and once, and are refused under tests.
 
 ### Demo Mode
 
