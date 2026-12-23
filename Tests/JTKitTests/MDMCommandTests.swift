@@ -370,7 +370,8 @@ struct JamfProCommandSendingTests {
         let failing = commandServer { $0.path.hasSuffix("/mdm/commands") ? .json(503, "{}") : nil }
         let result = try await direct(failing).sendConfirmed(.lockMobile, to: [iPad])
         #expect(failing.requests.count == 1)
-        #expect(result.problems?.hasPrefix("ZZTESTIPD002: HTTP 503") == true)
+        // reached Jamf Pro: it may have been sent (2.1.0)
+        #expect(result.problems?.hasPrefix("ZZTESTIPD002: Jamf Pro didn’t confirm the command (HTTP 503).") == true)
 
         let calls = Counter()
         let limited = commandServer { request in
