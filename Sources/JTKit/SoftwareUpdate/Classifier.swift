@@ -48,6 +48,9 @@ extension SoftwareUpdateRules {
         /// No release applies to this device’s hardware at all (the target rules
         /// found none): it is unsupported, whatever it reports.
         public var noApplicableRelease = false
+        /// The target’s build, when known (2.1.0): a device on a beta build of
+        /// the target’s own version isn’t on target.
+        public var targetBuild: String?
 
         public init(target: OSVersion?, since: Date? = nil, serverTimeZone: TimeZone = .gmt, now: Date = Date(), staleDays: Int = 30,
              supports: @escaping @Sendable (_ model: String?, _ boardID: String?, _ major: Int) -> Bool? = { _, _, _ in nil },
@@ -448,7 +451,13 @@ extension SoftwareUpdateRules {
             // an install state for a version the device already runs is left over
             // from that install: not busy, not failed
             let pendingIsNewer = pending.flatMap(OSVersion.init).map { version in os.map { version > $0 } ?? true } ?? true
-            let state = pendingIsNewer ? status?.installState : nil
+            // a beta (seed) build of the target’s own version (2.1.0): Jamf’s
+            // declaration still installs the release build, so the device isn’t
+            // on target yet, and its install state for that version counts
+            let osBuild = (osText == ddmOS ? status?.osBuild : member.osBuild) ?? status?.osBuild ?? member.osBuild
+            let runsSeedOfTarget = target.map { target in os == target } == true
+                && Self.isSeedBuild(osBuild) && !Self.isSeedBuild(ctx.targetBuild)
+            let state = (pendingIsNewer || runsSeedOfTarget) ? status?.installState : nil
             let failTime = status?.failure?.timestamp
             let failAt = failTime.flatMap { JamfPro.serverDate($0, timeZone: ctx.serverTimeZone) }
             let failedSince = failAt.map { at in ctx.since.map { at >= $0 } ?? true } ?? false
@@ -471,7 +480,7 @@ extension SoftwareUpdateRules {
             } ?? false
 
             let category: StatusCategory
-            if let target, let os, !(os < target) { category = .onTarget }
+            if let target, let os, !(os < target), !runsSeedOfTarget { category = .onTarget }
             // a failed read is no measurement (2.0.0): never No report or Offline
             else if input.statusReadFailed && status == nil { category = .notRead }
             else if itemCount == 0 && ddmOS == nil { category = stale ? .offline : .noReport }
@@ -519,6 +528,8 @@ extension SoftwareUpdateRules {
                 diagnosis = "Installing\(via) since \(updated.map(InspectFindings.dayTime) ?? "the update started"), "
                     + "no contact since (switched off or stuck)"
             case state == .installing: diagnosis = "Installing now\(via)"
+            case runsSeedOfTarget && state == nil && errorNow.isEmpty:
+                diagnosis = "Runs a beta of \(osText) (build \(osBuild ?? "?")); the release\(ctx.targetBuild.map { " (build \($0))" } ?? "") isn’t installed yet"
             case state == .prepared && !blocker.isEmpty: diagnosis = "Downloaded\(via), install blocked by \(blocker)"
             case state == .prepared: diagnosis = "Downloaded\(via), installs at the deadline"
             case busy && blocker.hasPrefix("the passcode"): diagnosis = "Downloading\(via); the passcode has to be entered to install"
@@ -566,6 +577,14 @@ extension SoftwareUpdateRules {
                 userEnrollment: member.kind == .mobileDevice ? member.isUserEnrollment : nil, siteName: member.siteName)
         }
 
+        /// A build Apple ships as a beta: it ends in a lowercase letter
+        /// (`25E5233c`). A Rapid Security Response’s build does too, but its
+        /// version has an extra (`(a)`), so it is never the target’s version.
+        static func isSeedBuild(_ build: String?) -> Bool {
+            guard let last = build?.trimmingCharacters(in: .whitespaces).last else { return false }
+            return last.isASCII && last.isLowercase
+        }
+
         /// One device measured against its own target (`TargetRules`): its
         /// target, the start of its activity, and its deadline.
         public static func classify(_ input: DeviceInput, target: DeviceTarget, context base: ClassificationContext) -> DeviceStatus {
@@ -573,6 +592,7 @@ extension SoftwareUpdateRules {
             ctx.target = target.osVersion
             ctx.since = target.activityFrom
             ctx.noApplicableRelease = target.noApplicableRelease
+            ctx.targetBuild = target.build
             // the target rules already chose a release this hardware can run
             ctx.supports = { _, _, _ in nil }
             var status = classify(input, context: ctx)

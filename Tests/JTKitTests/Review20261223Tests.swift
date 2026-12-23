@@ -363,3 +363,34 @@ struct TwoRecordsOneSerialTests {
         #expect(grouped["ZZTESTPAD001"]?.map(\.id) == ["new", "old", "never"])
     }
 }
+
+@Suite("2.1.0: a beta build of the target’s own version isn’t on target")
+struct SeedBuildOfTargetTests {
+    private typealias S = Sample
+
+    @Test func seedOfTheTargetVersion() {
+        var ctx = S.context(target: "27.0.1")
+        ctx.targetBuild = "24A350"
+        let status = S.status([("device.operating-system.version", "27.0.1"), ("device.operating-system.build-version", "24A5340c")])
+        let device = S.classify(S.iPad(os: "27.0.1"), status, context: ctx)
+        #expect(device.category != .onTarget)
+        #expect(device.category.isMeasured)
+        #expect(device.diagnosis.hasPrefix("Runs a beta of 27.0.1 (build 24A5340c); the release (build 24A350)"))
+    }
+
+    @Test func releaseBuildsAndRapidSecurityResponsesStayOnTarget() {
+        var ctx = S.context(target: "27.0.1")
+        ctx.targetBuild = "24A350"
+        let release = S.status([("device.operating-system.version", "27.0.1"), ("device.operating-system.build-version", "24A350")])
+        #expect(S.classify(S.iPad(os: "27.0.1"), release, context: ctx).category == .onTarget)
+        // a device-specific release build of the same version: still on target
+        let other = S.status([("device.operating-system.version", "27.0.1"), ("device.operating-system.build-version", "24A8352")])
+        #expect(S.classify(S.iPad(os: "27.0.1"), other, context: ctx).category == .onTarget)
+        // a beta of a newer version is ahead
+        let ahead = S.status([("device.operating-system.version", "27.1"), ("device.operating-system.build-version", "24B5020d")])
+        #expect(S.classify(S.iPad(os: "27.1"), ahead, context: ctx).category == .onTarget)
+        // without a known build, as before
+        let unknown = S.status([("device.operating-system.version", "27.0.1")])
+        #expect(S.classify(S.iPad(os: "27.0.1"), unknown, context: ctx).category == .onTarget)
+    }
+}

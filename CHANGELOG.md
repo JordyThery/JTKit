@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Changed
+- **Software update rules: a device on a beta build of the target’s own version isn’t on target.** A device whose build
+  ends in a lowercase letter (a seed, e.g. `24A5340c`) on exactly the target’s version, while the target’s build isn’t a
+  seed, is classified by its state instead, with “Runs a beta of 27.4 (build …); the release … isn’t installed yet”. Its
+  install state for that version now counts. New `ClassificationContext.targetBuild`, set from `DeviceTarget.build`.
+  Other builds of the same version (device-specific release builds) stay on target.
 - **`Graph.Client.intuneDevicesBySerial()` picks the record that synced last** when Intune holds several for one serial
   (before: the first listed, which could be the old record of a re-enrolled device).
 - **A command that reached the server and then got a 5xx answer, timed out or lost its connection is reported as “may
