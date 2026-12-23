@@ -15,6 +15,11 @@
   privileges: `createSelfServiceBookmarks`, `updateSelfServiceBookmarks` and `updateMobileDeviceSelfService`, next to the
   existing `updateSelfService`.
 
+### Fixed
+- **The bug-report export masks every serial number in a filter:** after a serial or UDID key
+  (`hardware.serialNumber==`, `serialNumber=in=(…)`, `filter[serialNumber]=`), every value is a device identifier,
+  also a serial of letters only and one typed in lowercase.
+
 ## 2.0.1 (2026-12-18)
 
 ### Changed

@@ -114,3 +114,30 @@ struct UnconfirmedWriteTests {
         #expect(RequestDispatch.unconfirmedDetail(of: URLError(.timedOut)) != nil)
     }
 }
+
+@Suite("2.1.0: serials in a filter are found whatever their shape")
+struct FilterSerialTests {
+    private func devices(_ path: String) -> [String] {
+        IdentifierMasker.identifiers(inPath: path).filter { $0.kind == .device }.map(\.value)
+    }
+
+    @Test func letterSerialAfterADottedKey() {
+        #expect(devices(#"/api/v2/computers-inventory?filter=hardware.serialNumber=="QWERTYUIOP""#) == ["QWERTYUIOP"])
+    }
+
+    @Test func everyValueOfAList() {
+        #expect(devices(#"/api/v2/mobile-devices?filter=serialNumber=in=("QWERTYUIOP","ASDFGHJKLZ","C02ABC12DEFG")"#)
+                == ["QWERTYUIOP", "ASDFGHJKLZ", "C02ABC12DEFG"])
+        #expect(devices("/v1/orgDevices?filter[serialNumber]=QWERTYUIOP,ASDFGHJKLZ") == ["QWERTYUIOP", "ASDFGHJKLZ"])
+    }
+
+    @Test func aSerialTypedInLowercase() {
+        #expect(devices(#"/api/v2/computers-inventory?filter=hardware.serialNumber=="c02abc12defg""#) == ["c02abc12defg"])
+    }
+
+    @Test func otherFilterValuesStayVisible() {
+        #expect(devices(#"/api/v2/computers-inventory?filter=general.name=="Conference"&section=HARDWARE"#).isEmpty)
+        #expect(devices(#"/api/v2/computers-inventory?filter=hardware.serialNumber=="QWERTYUIOP"&section=GENERALSECTION"#)
+                == ["QWERTYUIOP"])
+    }
+}

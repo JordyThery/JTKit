@@ -227,15 +227,29 @@ public nonisolated struct IdentifierMasker: Sendable {
         let separators = CharacterSet(charactersIn: "/?&=\"',;:()[]{} ")
         let segments = decoded.components(separatedBy: separators).filter { !$0.isEmpty }
         var found = [FoundIdentifier]()
+        // after a filter’s serial or UDID key (`hardware.serialNumber`,
+        // `filter[serialNumber]`), through `in` and every value that follows (2.1.0)
+        var inSerialValues = false
         for (index, segment) in segments.enumerated() {
             let previous = index > 0 ? segments[index - 1].lowercased() : ""
             let afterDevice = devicePathSegments.contains(previous)
+            if inSerialValues && (looksLikeAnySerial(segment) || looksLikeDeviceUDID(segment) || UUID(uuidString: segment) != nil) {
+                found.append(FoundIdentifier(.device, segment))
+                continue
+            }
             if looksLikeSerialNumber(segment) || looksLikeDeviceUDID(segment)
                 || ((["udid", "udids"].contains(previous) || afterDevice) && UUID(uuidString: segment) != nil)
                 || (afterDevice && looksLikeLetterSerial(segment)) {
                 found.append(FoundIdentifier(.device, segment))
             } else if previous == "account" {
                 found.append(FoundIdentifier(.user, segment))
+            }
+            if isSerialKey(segment) {
+                inSerialValues = true
+            } else if inSerialValues, ["in", "=in=", "out", "=out="].contains(segment.lowercased()) {
+                // the list operator: the values follow
+            } else if !(inSerialValues && found.last?.value == segment) {
+                inSerialValues = false
             }
         }
         return unique(found + identifiers(inText: decoded))
@@ -246,6 +260,19 @@ public nonisolated struct IdentifierMasker: Sendable {
         "devices", "mobile-devices", "mobiledevices", "computers-inventory", "computers-inventory-detail",
         "manageddevices", "orgdevices", "serialnumber", "serial-number",
     ]
+
+    /// A filter key naming a serial number or UDID: its last dotted part is
+    /// `serialNumber`, `serial-number`, `serial_number` or `udid`, in any case.
+    static func isSerialKey(_ segment: String) -> Bool {
+        let last = segment.lowercased().split(separator: ".").last.map(String.init) ?? ""
+        return ["serialnumber", "serial-number", "serial_number", "serialnumbers", "udid", "udids"].contains(last)
+    }
+
+    /// 10 to 12 ASCII letters and digits in any case: a serial number typed
+    /// as the user typed it, right after a serial key.
+    static func looksLikeAnySerial(_ text: String) -> Bool {
+        (10...12).contains(text.count) && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
 
     /// 10 to 12 uppercase letters, as a randomized serial number can be.
     static func looksLikeLetterSerial(_ text: String) -> Bool {
