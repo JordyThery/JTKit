@@ -239,3 +239,31 @@ struct RateLimitClockTests {
         #expect(longest <= .seconds(61))
     }
 }
+
+@MainActor
+@Suite("2.1.0: one approval can’t be used through both of Intune’s doors")
+struct IntuneApprovalDoorsTests {
+    private let devices = [MDMCommand.Target.intune(serial: "ZZTESTPAD001", managedDeviceID: "i-1", kind: .mobileDevice)]
+
+    @Test func wholeThenPerDevice() async throws {
+        let server = MockServer { _ in MockResponse(status: 204, body: Data()) }
+        let client = intune(server)
+        let approval = try approve(.wipeMobile, devices, on: .intune, destination: client.commandDestination)
+        _ = try await client.send(.wipeMobile, to: devices, approval: approval)
+        await #expect(throws: MDMCommand.Refusal.self) {
+            try await client.perform(.wipeMobile, intuneDeviceID: "i-1", approval: approval)
+        }
+        #expect(server.requests.count == 1)
+    }
+
+    @Test func perDeviceThenWhole() async throws {
+        let server = MockServer { _ in MockResponse(status: 204, body: Data()) }
+        let client = intune(server)
+        let approval = try approve(.wipeMobile, devices, on: .intune, destination: client.commandDestination)
+        try await client.perform(.wipeMobile, intuneDeviceID: "i-1", approval: approval)
+        await #expect(throws: MDMCommand.Refusal.self) {
+            _ = try await client.send(.wipeMobile, to: devices, approval: approval)
+        }
+        #expect(server.requests.count == 1)
+    }
+}

@@ -896,13 +896,21 @@ nonisolated final class UsedApprovals: @unchecked Sendable {
     private var items: [UUID: Set<String>] = [:]
 
     /// True the first time only.
-    func use(_ id: UUID) -> Bool { lock.withLock { used.insert(id).inserted } }
+    /// Refused when the approval already went item by item (2.1.0).
+    func use(_ id: UUID) -> Bool {
+        lock.withLock {
+            guard items[id, default: []].isEmpty else { return false }
+            return used.insert(id).inserted
+        }
+    }
 
     /// For an approval that covers several items (2.0.0): true when none of
     /// `newItems` used it before and, with them, no more than `limit` items
     /// did; then they all count as used. All or none.
     func use(_ id: UUID, items newItems: [String], limit: Int) -> Bool {
         lock.withLock {
+            // already used whole (2.1.0): not again item by item
+            guard !used.contains(id) else { return false }
             var taken = items[id, default: []]
             let adding = Set(newItems)
             guard !adding.isEmpty, adding.count == newItems.count, taken.isDisjoint(with: adding),

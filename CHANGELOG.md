@@ -27,6 +27,8 @@
   nested error messages; and an XML value in CDATA.
 - **A rate limit never waits longer than its window** after the Mac’s clock is set back (before, it waited for as long
   as the clock went back, e.g. an hour for Apple’s limit per minute).
+- **An approval used for a whole send can’t also be used device by device, and the other way round**
+  (`Graph.Client.send(_:to:approval:)` and `perform(_:intuneDeviceID:approval:)` with one approval).
 
 ## 2.0.1 (2026-12-18)
 
