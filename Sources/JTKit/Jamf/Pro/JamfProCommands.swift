@@ -355,7 +355,7 @@ extension JamfPlatform.Client {
         var syncErrors = [String]()
         for id in managementIDs {
             do {
-                try await run.batch(receiving) {
+                try await run.batch(receiving, settlesUnconfirmed: false) {
                     _ = try await send(HTTPRequest(method: "POST", path: "pro/v1/ddm/\(JamfPlatform.pathSegment(id))/sync"),
                                        privilege: .sendDeclarativeManagementCommand)
                 }
@@ -369,7 +369,7 @@ extension JamfPlatform.Client {
         var warning: String?
         if !fallback.isEmpty {
             do {
-                try await run.batch(receiving) {
+                try await run.batch(receiving, settlesUnconfirmed: false) {
                     try await modernCommand(["commandType": "DEVICE_INFORMATION", "queries": ["DeviceName"]],
                                             managementIDs: fallback, privilege: .viewMDMCommandInformation)
                 }
@@ -428,7 +428,16 @@ nonisolated struct CommandRun {
     /// Runs one request for several devices (2.0.0). Canceled while a write
     /// was on its way, every one of them "may have been sent": it fails with
     /// `MDMCommand.unconfirmedMessage(on:)`, never `.skipped(.stopped)`.
-    mutating func batch(_ batch: [MDMCommand.Target], _ body: () async throws -> Void) async throws {
+    ///
+    /// A write that reached the server and ended in a 5xx, a timeout or a
+    /// dropped connection (2.1.0) may also have been carried out: with
+    /// `settlesUnconfirmed`, every device of the batch gets
+    /// `MDMCommand.unconfirmedMessage(on:detail:)` before the error goes up
+    /// (the caller’s own failure then doesn’t replace it). Off for the
+    /// preparatory requests of a blank push, whose failure isn’t the
+    /// command’s outcome.
+    mutating func batch(_ batch: [MDMCommand.Target], settlesUnconfirmed: Bool = true,
+                        _ body: () async throws -> Void) async throws {
         let dispatch = RequestDispatch(matching: Self.isCommandWrite)
         do {
             try await RequestDispatch.$current.withValue(dispatch) { try await body() }
@@ -437,6 +446,11 @@ nonisolated struct CommandRun {
                 for target in batch { set(target, .failed(MDMCommand.unconfirmedMessage(on: product))) }
             }
             throw CancellationError()
+        } catch {
+            if settlesUnconfirmed, let detail = dispatch.unconfirmedDetail(after: error) {
+                for target in batch { set(target, .failed(MDMCommand.unconfirmedMessage(on: product, detail: detail))) }
+            }
+            throw error
         }
     }
 
@@ -457,7 +471,8 @@ nonisolated struct CommandRun {
     /// A cancellation goes up to the sender, which keeps what was sent
     /// (`stopRemaining`). Canceled while a write was on its way (2.0.0), the
     /// device "may have been sent" it (`MDMCommand.unconfirmedMessage(on:)`),
-    /// never "not sent, stopped".
+    /// never "not sent, stopped". The same after a 5xx, a timeout or a
+    /// dropped connection once the write was started (2.1.0).
     mutating func each(_ target: MDMCommand.Target, _ body: () async throws -> MDMCommand.Outcome) async throws {
         let dispatch = RequestDispatch(matching: Self.isCommandWrite)
         do {
@@ -467,7 +482,12 @@ nonisolated struct CommandRun {
             if dispatch.inFlight { set(target, .failed(MDMCommand.unconfirmedMessage(on: product))) }
             throw CancellationError()
         } catch {
-            set(target, .failed(error.localizedDescription))
+            // reached the server, then a 5xx, a timeout or a dropped connection (2.1.0)
+            if let detail = dispatch.unconfirmedDetail(after: error) {
+                set(target, .failed(MDMCommand.unconfirmedMessage(on: product, detail: detail)))
+            } else {
+                set(target, .failed(error.localizedDescription))
+            }
         }
     }
 

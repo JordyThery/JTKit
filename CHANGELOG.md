@@ -2,7 +2,15 @@
 
 ## Unreleased
 
+### Changed
+- **A command that reached the server and then got a 5xx answer, timed out or lost its connection is reported as “may
+  have been sent”** on Jamf Pro, Jamf School and Intune, as Apple Business commands already were: the device’s outcome
+  is `.failed(MDMCommand.unconfirmedMessage(on:detail:))`, e.g. “Jamf Pro didn’t confirm the command (HTTP 504). It may
+  have been sent: check the device in Jamf Pro before sending it again.” A 4xx answer, a server that couldn’t be reached
+  and a failed read before the command stay plain failures.
+
 ### Added
+- `MDMCommand.unconfirmedMessage(on:detail:)`.
 - `JamfPro.Privilege` names for the Self Service icon upload (`POST /v1/icon`), which takes any one of four
   privileges: `createSelfServiceBookmarks`, `updateSelfServiceBookmarks` and `updateMobileDeviceSelfService`, next to the
   existing `updateSelfService`.

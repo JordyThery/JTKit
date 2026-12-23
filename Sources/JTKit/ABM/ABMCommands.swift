@@ -224,9 +224,7 @@ extension ABM {
     }
 
     /// Connection failures that mean the request never reached the server.
-    static let notReachedCodes: Set<URLError.Code> = [
-        .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
-    ]
+    static var notReachedCodes: Set<URLError.Code> { RequestDispatch.notReachedCodes }
 
     /// What a refused or unanswered send means for its devices.
     ///

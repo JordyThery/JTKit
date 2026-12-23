@@ -1032,6 +1032,23 @@ extension MDMCommand {
         }
     }
 
+    /// A command whose request reached the server but ended in a 5xx answer,
+    /// a timeout or a dropped connection (2.1.0): it may have been carried
+    /// out, so it is reported with the server’s answer in brackets, e.g.
+    /// “Jamf Pro didn’t confirm the command (HTTP 504). It may have been
+    /// sent: …”.
+    public static func unconfirmedMessage(on product: Product, detail: String) -> String {
+        let name = switch product {
+        case .jamfPro: "Jamf Pro"
+        case .appleBusiness: "Apple Business"
+        case .jamfSchool: "Jamf School"
+        case .intune: "Intune"
+        }
+        let reason = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return "\(name) didn’t confirm the command (\(reason)). It may have been sent: check the device in \(name) before sending it again."
+    }
+
     public struct DeviceOutcome: Sendable, Hashable {
         public var target: Target
         public var outcome: Outcome

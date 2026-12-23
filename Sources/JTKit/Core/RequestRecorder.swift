@@ -555,4 +555,59 @@ nonisolated final class RequestDispatch: @unchecked Sendable {
 
     /// Starts afresh, for the next group of a command.
     func reset() { lock.withLock { startedCount = 0; openCount = 0 } }
+
+    /// Connection failures that mean the request never reached the server
+    /// (Apple Business’s rule since 1.17.0, shared by every product in 2.1.0).
+    static let notReachedCodes: Set<URLError.Code> = [
+        .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+    ]
+
+    /// Why a write that was started may still have been carried out (2.1.0):
+    /// "HTTP 504" for a 5xx answer, or the connection error’s text when the
+    /// connection ended without an answer for another reason than never
+    /// reaching the server (a timeout, a dropped connection). Nil when no
+    /// matching request was started, or the error says it wasn’t done (a 4xx,
+    /// a refusal before sending, a server that couldn’t be reached).
+    func unconfirmedDetail(after error: any Error) -> String? {
+        guard started else { return nil }
+        return Self.unconfirmedDetail(of: error)
+    }
+
+    static func unconfirmedDetail(of error: any Error) -> String? {
+        let status: Int?
+        let transport: (code: URLError.Code, message: String)?
+        switch error {
+        case let error as JamfPlatform.APIError:
+            switch error.kind {
+            case let .status(code, _, _, _, _): (status, transport) = (code, nil)
+            case let .transport(_, _, code, message): (status, transport) = (nil, (code, message))
+            default: return nil
+            }
+        case let error as JamfSchool.APIError:
+            switch error.kind {
+            case let .status(code, _, _, _, _): (status, transport) = (code, nil)
+            case let .transport(_, _, code, message): (status, transport) = (nil, (code, message))
+            default: return nil
+            }
+        case let error as Graph.APIError:
+            switch error.kind {
+            case let .status(code, _, _, _, _): (status, transport) = (code, nil)
+            case let .transport(_, _, code, message): (status, transport) = (nil, (code, message))
+            default: return nil
+            }
+        case let error as HTTPError:
+            switch error {
+            case let .status(response, _, _, duringSignIn) where !duringSignIn: (status, transport) = (response.status, nil)
+            case let .transport(_, _, code, message): (status, transport) = (nil, (code, message))
+            default: return nil
+            }
+        case let error as URLError:
+            (status, transport) = (nil, (error.code, error.localizedDescription))
+        default:
+            return nil
+        }
+        if let status { return (500..<600).contains(status) ? "HTTP \(status)" : nil }
+        guard let transport, !notReachedCodes.contains(transport.code), transport.code != .cancelled else { return nil }
+        return transport.message.isEmpty ? "no answer" : transport.message
+    }
 }

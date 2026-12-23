@@ -259,7 +259,10 @@ extension Graph.Client {
                 outcomes.append(.init(target: target, outcome: dispatch.inFlight
                                       ? .failed(MDMCommand.unconfirmedMessage(on: .intune)) : .skipped(.stopped)))
             } catch {
-                outcomes.append(.init(target: target, outcome: .failed(error.localizedDescription)))
+                // reached Graph, then a 5xx, a timeout or a dropped connection (2.1.0)
+                let detail = dispatch.unconfirmedDetail(after: error)
+                outcomes.append(.init(target: target, outcome: .failed(detail.map { MDMCommand.unconfirmedMessage(on: .intune, detail: $0) }
+                                                                      ?? error.localizedDescription)))
             }
         }
         return MDMCommand.Result(command: title, outcomes: outcomes)

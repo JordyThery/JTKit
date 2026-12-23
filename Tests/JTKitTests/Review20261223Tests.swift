@@ -1,0 +1,116 @@
+import Foundation
+import Testing
+@testable import JTKit
+import JTKitTestSupport
+
+// Review of 23 December 2026 (2.1.0). Made-up serials and hosts; no real network.
+
+private func jamfPro(_ server: MockServer) throws -> JamfPlatform.Client {
+    try JamfPlatform.Client(baseURL: URL(string: "https://lab.jamf.example")!, scope: .organization, server: .jamfPro,
+                            signIn: .apiClient, tokens: FixedToken("tok"),
+                            recorder: RequestRecorder(session: server.session, log: nil, service: "Jamf Pro"),
+                            sleep: { _ in }, random: { 0 })
+}
+
+private func school(_ server: MockServer) throws -> JamfSchool.Client {
+    try JamfSchool.Client(address: "school.jamf.example", networkID: "999001", apiKey: "KEY",
+                          recorder: RequestRecorder(session: server.session, log: nil, service: "Jamf School"),
+                          sleep: { _ in }, random: { 0 })
+}
+
+private func intune(_ server: MockServer) -> Graph.Client {
+    Graph.Client(tokens: FixedToken("tok"), access: .application,
+                 recorder: Graph.recorder(session: server.session, log: nil, connection: "Contoso"),
+                 tenantID: "contoso.example", sleep: { _ in }, random: { 0 })
+}
+
+private func approve(_ command: MDMCommand, _ targets: [MDMCommand.Target], on product: MDMCommand.Product,
+                     destination: MDMCommand.Destination?) throws -> MDMCommand.Confirmation.Approval {
+    let confirmation = MDMCommand.Confirmation(command, plan: command.plan(for: targets, on: product), on: product,
+                                               connectionName: "Lab", destination: destination)
+    return try confirmation.approve(typedCount: confirmation.typedCount.map(String.init) ?? "")
+}
+
+private let iPad = MDMCommand.Target.jamfPro(serial: "ZZTESTPAD001", id: "7", kind: .mobileDevice, managementID: "MGMT-7")
+private let iPad2 = MDMCommand.Target.jamfPro(serial: "ZZTESTPAD002", id: "8", kind: .mobileDevice, managementID: "MGMT-8")
+
+private func message(_ outcome: MDMCommand.Outcome) -> String {
+    if case let .failed(text) = outcome { return text }
+    return "\(outcome)"
+}
+
+@MainActor
+@Suite("2.1.0: a command that reached the server and got no clear answer may have been sent")
+struct UnconfirmedWriteTests {
+    @Test func jamfProWipeTimesOut() async throws {
+        let server = MockServer { request in
+            if request.method == "POST" { throw URLError(.timedOut) }
+            return .json(404, "{}")
+        }
+        let client = try jamfPro(server)
+        let result = try await client.send(.wipeMobile, to: [iPad],
+                                           approval: try approve(.wipeMobile, [iPad], on: .jamfPro,
+                                                                 destination: client.commandDestination))
+        let text = message(result.outcomes[0].outcome)
+        #expect(text.hasPrefix("Jamf Pro didn’t confirm the command ("))
+        #expect(text.contains("It may have been sent"))
+    }
+
+    @Test func jamfProBatchAnswers504() async throws {
+        let server = MockServer { _ in .json(504, "{}") }
+        let client = try jamfPro(server)
+        let result = try await client.send(.restartMobile, to: [iPad, iPad2], approval: nil)
+        #expect(result.outcomes.map(\.outcome)
+                == Array(repeating: .failed(MDMCommand.unconfirmedMessage(on: .jamfPro, detail: "HTTP 504")), count: 2))
+        #expect(message(result.outcomes[0].outcome)
+                == "Jamf Pro didn’t confirm the command (HTTP 504). It may have been sent: check the device in Jamf Pro before sending it again.")
+    }
+
+    @Test func jamfProRefusalOrUnreachableServerStaysFailed() async throws {
+        let refused = MockServer { _ in .json(400, #"{"httpStatus":400,"errors":[]}"#) }
+        let first = try await jamfPro(refused).send(.restartMobile, to: [iPad], approval: nil)
+        #expect(!message(first.outcomes[0].outcome).contains("may have been sent"))
+
+        let unreachable = MockServer { _ in throw URLError(.cannotConnectToHost) }
+        let second = try await jamfPro(unreachable).send(.restartMobile, to: [iPad], approval: nil)
+        #expect(!message(second.outcomes[0].outcome).contains("may have been sent"))
+    }
+
+    @Test func aReadThatTimesOutBeforeTheWriteIsNotUnconfirmed() async throws {
+        // Clear Passcode reads the unlock token first; no write was started
+        let server = MockServer { _ in throw URLError(.timedOut) }
+        let client = try jamfPro(server)
+        let result = try await client.send(.clearPasscode, to: [iPad],
+                                           approval: try MDMCommand.clearPasscode.needsApproval(on: .jamfPro)
+                                            ? approve(.clearPasscode, [iPad], on: .jamfPro, destination: client.commandDestination) : nil)
+        #expect(!message(result.outcomes[0].outcome).contains("may have been sent"))
+    }
+
+    @Test func jamfSchoolWipeAnswers502() async throws {
+        let server = MockServer { _ in .json(502, "{}") }
+        let client = try school(server)
+        let device = MDMCommand.Target.jamfSchool(serial: "ZZTESTIPD002", udid: "00008103-001A2C3E0C38001E", kind: .mobileDevice)
+        let result = try await client.send(.wipeMobile, to: [device],
+                                           approval: try approve(.wipeMobile, [device], on: .jamfSchool,
+                                                                 destination: client.commandDestination))
+        #expect(result.outcomes.map(\.outcome) == [.failed(MDMCommand.unconfirmedMessage(on: .jamfSchool, detail: "HTTP 502"))])
+    }
+
+    @Test func intuneWipeConnectionLost() async throws {
+        let server = MockServer { _ in throw URLError(.networkConnectionLost) }
+        let client = intune(server)
+        let devices = [MDMCommand.Target.intune(serial: "ZZTESTPAD001", managedDeviceID: "i-1", kind: .mobileDevice)]
+        let result = try await client.send(.wipeMobile, to: devices,
+                                           approval: try approve(.wipeMobile, devices, on: .intune,
+                                                                 destination: client.commandDestination))
+        let text = message(result.outcomes[0].outcome)
+        #expect(text.hasPrefix("Intune didn’t confirm the command ("))
+        #expect(text.hasSuffix("check the device in Intune before sending it again."))
+    }
+
+    @Test func appleBusinessSharesTheRule() {
+        #expect(ABM.notReachedCodes == RequestDispatch.notReachedCodes)
+        #expect(RequestDispatch.unconfirmedDetail(of: URLError(.cannotFindHost)) == nil)
+        #expect(RequestDispatch.unconfirmedDetail(of: URLError(.timedOut)) != nil)
+    }
+}
