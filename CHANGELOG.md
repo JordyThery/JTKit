@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 (2026-12-23)
 
 ### Changed
 - **Software update rules: a device on a beta build of the target’s own version isn’t on target.** A device whose build
