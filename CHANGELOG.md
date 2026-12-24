@@ -1,8 +1,18 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 (2026-12-24)
 
 ### Added
+- **`JamfPlatform.MaskedValues` finds the values the Blueprints API returns masked.** Jamf Pro 11.34.1 returns a Wi-Fi
+  payload’s `Password`, and `UserName`, `UserPassword` and `OuterIdentity` in its `EAPClientConfiguration`, as ten
+  asterisks. `MaskedValues.locations(inSteps:)` and `BlueprintDetail.maskedValues` list every string of only asterisks
+  (four or more, `MaskedValues.isMask`) in a configuration profile payload, by step, component, payload type,
+  identifier and display name, and key (`Location.key`, `keyPath`, `path`, `payloadName`), never the value.
+- **The demo Blueprints server masks these values the same way:** a read returns the mask, and the stored value is kept
+  when the mask comes back in a payload with the same `payloadIdentifier` that holds it, also with other changes or
+  components around it. With a new identifier, in a payload that never had the value or in a new Blueprint, the mask
+  is refused with 400 `VALIDATION_FAILURE`; leaving the key out deletes the stored value.
+  `DemoJamfPlatformServer.blueprint(id:)` returns the stored values.
 - **Demo mode answers `GET pro/v2/mobile-device-groups`** on the demo Jamf Pro servers, in the same shape as v1, which Jamf deprecated on 2026-05-28. v1 still answers.
 
 ### Fixed
