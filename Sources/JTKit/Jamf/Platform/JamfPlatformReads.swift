@@ -35,7 +35,7 @@ extension JamfPlatform.Client {
     /// (2.2.0). For requests sent with any of the client’s calls, e.g. a list
     /// read with `allPages`. Errors from a direct Jamf Pro connection, and
     /// every error with empty `permissions`, are passed on unchanged.
-    public func naming<Value: Sendable>(permissions: [String], _ body: () async throws -> Value) async throws -> Value {
+    public func naming<Value>(permissions: [String], _ body: () async throws -> Value) async throws -> Value {
         // task-group children call this: the answer goes into a local and is returned from one place, as
         // Swift 6.4’s optimizer can lose a value returned from inside a do/catch (swiftlang/swift#93208)
         let value: Value
