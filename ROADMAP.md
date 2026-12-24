@@ -691,6 +691,9 @@ Not in the gate: Profile2Blueprint and Blueprint Managed Preferences Editor, arc
 - **Checkpoint: Lock Computer for Apple Business back** (asked for by Jordy on 2026-12-16): Lock Computer is off in Checkpoint 2.13.0 (`AppleBusinessCommands.offersLock`). Switch it on, with README, docs and CHANGELOG, only after a hand check through Checkpoint shows where Apple Business keeps the unlock PIN.
 - A "new JTKit app" skill for Xcode’s Claude (in `ClaudeAgentConfig/skills/`): creates a new app in `~/Developer` set up to the standards (About, Settings, updater, connections, activity log, demo mode, release check, CLAUDE.md, LICENSE, .gitignore, build-number script) and adds it to `Apps.xcworkspace`.
 
+### Next version (decided by Jordy on 2026-12-24)
+- **The release check removes old runs:** at the end of a release check, `release-check-lib.sh` keeps that app’s 5 newest runs in `runs/` and deletes the older ones. It never deletes the current run, or a run whose ledger still lists objects that weren’t removed or can’t be read. The build folders in DerivedData and `state/gateway-build` stay as they are (they are reused, not added to). Tests cover it, including a run with objects left over and a run with an unreadable ledger.
+
 ### Open candidates
 Collected from the apps’ reviews (the private notes keep the details); none decided yet.
 - `RequestRecorder.isCancellation` made public (apps keep their own copy).
