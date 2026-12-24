@@ -71,6 +71,12 @@ public nonisolated final class DemoRateLimitedServer: DemoServer, Sendable {
 /// - a Blueprint assigned to a division can’t be patched (409
 ///   `DIVISION_PATCH_NOT_ALLOWED`);
 /// - changing a deployed Blueprint makes it Out of Date;
+/// - a Wi-Fi payload’s `Password`, and `UserName`, `UserPassword` and
+///   `OuterIdentity` in its `EAPClientConfiguration`, are read back as ten
+///   asterisks (2.2.0). The mask is accepted back in a payload with the same
+///   `payloadIdentifier` that holds the value, and the stored value is kept;
+///   anywhere else, and in a new Blueprint, it’s refused with 400
+///   `VALIDATION_FAILURE`. Leaving the key out deletes the stored value;
 /// - a deployment moves `PENDING → DEPLOYING → SUCCEEDED` over successive reads.
 ///
 /// Every request but the sign-in needs a token the sign-in gave out, as on
@@ -195,7 +201,7 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
         }
     }
 
-    /// A Blueprint as the server holds it now, or nil.
+    /// A Blueprint as the server holds it now, or nil: stored secrets unmasked, unlike a read.
     public func blueprint(id: String) -> LosslessJSON.Object? {
         state.withLock { $0.blueprints[id]?.blueprint }
     }
@@ -344,6 +350,9 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
         }
         let steps = request["steps"]?.arrayValue ?? []
         if let refusal = Self.checkWiFi(steps) { return refusal }
+        if let masked = JamfPlatform.MaskedValues.locations(inSteps: .array(steps)).first {
+            return Self.maskRefused(masked)
+        }
         state.createCountValue += 1
         let id = UUID().uuidString.lowercased()
         let now = Self.now()
@@ -376,7 +385,7 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
             }
             state.blueprints[id] = stored
         }
-        return .json(200, .object(stored.blueprint))
+        return .json(200, .object(Self.masked(stored.blueprint)))
     }
 
     private func patch(_ state: inout State, id: String, body: Data) -> DemoResponse {
@@ -400,7 +409,12 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
                 return Self.error(400, "INVALID_FIELD", "must be an array", field: "steps")
             }
             if let refusal = Self.checkWiFi(array) { return refusal }
-            stored.blueprint["steps"] = .array(Self.storedSteps(array))
+            let restored: [LosslessJSON]
+            switch Self.restoringMasks(array, from: stored.blueprint["steps"]) {
+            case .success(let steps): restored = steps
+            case .failure(let refusal): return refusal.response
+            }
+            stored.blueprint["steps"] = .array(Self.storedSteps(restored))
         }
         for key in ["name", "description", "scope"] {
             if let value = request[key] { stored.blueprint[key] = value }
@@ -477,6 +491,70 @@ public nonisolated final class DemoJamfPlatformServer: DemoServer, Sendable {
             }
         }
         return nil
+    }
+
+    /// The keys the service reads back masked, by payload type.
+    static let maskedKeys: [String: [[LosslessJSON.PathComponent]]] = [
+        "com.apple.wifi.managed": [
+            [.key("Password")],
+            [.key("EAPClientConfiguration"), .key("UserName")],
+            [.key("EAPClientConfiguration"), .key("UserPassword")],
+            [.key("EAPClientConfiguration"), .key("OuterIdentity")],
+        ],
+    ]
+
+    /// The mask the service answers with.
+    static let mask = "**********"
+
+    /// A Blueprint as read back: the stored secrets as the mask.
+    private static func masked(_ blueprint: LosslessJSON.Object) -> LosslessJSON.Object {
+        var json = LosslessJSON.object(blueprint)
+        for (path, payload) in profilePayloads(json["steps"]) {
+            for keyPath in maskedKeys[payload["payloadType"]?.stringValue ?? ""] ?? []
+            where !(payload.value(at: keyPath)?.stringValue ?? "").isEmpty {
+                json.setValue(.string(mask), at: [.key("steps")] + path + keyPath)
+            }
+        }
+        return json.objectValue ?? blueprint
+    }
+
+    private struct Refusal: Error { let response: DemoResponse }
+
+    /// `steps` with every mask replaced by the value stored in the payload
+    /// with the same `payloadIdentifier`, or the refusal when there is none.
+    private static func restoringMasks(_ steps: [LosslessJSON], from stored: LosslessJSON?) -> Result<[LosslessJSON], Refusal> {
+        let storedPayloads = Dictionary(
+            profilePayloads(stored).compactMap { _, payload in payload["payloadIdentifier"]?.stringValue.map { ($0, payload) } },
+            uniquingKeysWith: { first, _ in first })
+        var json = LosslessJSON.array(steps)
+        for location in JamfPlatform.MaskedValues.locations(inSteps: json) {
+            guard let identifier = location.payloadIdentifier,
+                  let value = storedPayloads[identifier]?.value(at: location.keyPath)?.stringValue,
+                  !value.isEmpty, !JamfPlatform.MaskedValues.isMask(value)
+            else { return .failure(Refusal(response: maskRefused(location))) }
+            json.setValue(.string(value), at: Array(location.path.dropFirst()))
+        }
+        return .success(json.arrayValue ?? steps)
+    }
+
+    /// Every configuration profile payload in `steps`, with its path from
+    /// `steps` (`[i].components[j].configuration.payloadContent[k]`).
+    private static func profilePayloads(_ steps: LosslessJSON?) -> [([LosslessJSON.PathComponent], LosslessJSON)] {
+        (steps?.arrayValue ?? []).enumerated().flatMap { stepIndex, step in
+            (step["components"]?.arrayValue ?? []).enumerated().flatMap { componentIndex, component in
+                guard component["identifier"]?.stringValue == JamfPlatform.MaskedValues.profileComponent else {
+                    return [([LosslessJSON.PathComponent], LosslessJSON)]()
+                }
+                return (component["configuration"]?["payloadContent"]?.arrayValue ?? []).enumerated().map { index, payload in
+                    ([.index(stepIndex), .key("components"), .index(componentIndex),
+                      .key("configuration"), .key("payloadContent"), .index(index)], payload)
+                }
+            }
+        }
+    }
+
+    private static func maskRefused(_ location: JamfPlatform.MaskedValues.Location) -> DemoResponse {
+        error(400, "VALIDATION_FAILURE", "Validation failed", field: location.path.pathString)
     }
 
     private static func storedSteps(_ steps: [LosslessJSON]) -> [LosslessJSON] {

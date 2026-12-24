@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.2.0 (2026-12-24)
+
+### Added
+- **`JamfPlatform.MaskedValues` finds the values the Blueprints API returns masked.** Jamf Pro 11.34.1 returns a Wi-Fi
+  payload’s `Password`, and `UserName`, `UserPassword` and `OuterIdentity` in its `EAPClientConfiguration`, as ten
+  asterisks. `MaskedValues.locations(inSteps:)` and `BlueprintDetail.maskedValues` list every string of only asterisks
+  (four or more, `MaskedValues.isMask`) in a configuration profile payload, by step, component, payload type,
+  identifier and display name, and key (`Location.key`, `keyPath`, `path`, `payloadName`), never the value.
+- **The demo Blueprints server masks these values the same way:** a read returns the mask, and the stored value is kept
+  when the mask comes back in a payload with the same `payloadIdentifier` that holds it, also with other changes or
+  components around it. With a new identifier, in a payload that never had the value or in a new Blueprint, the mask
+  is refused with 400 `VALIDATION_FAILURE`; leaving the key out deletes the stored value.
+  `DemoJamfPlatformServer.blueprint(id:)` returns the stored values.
+- **`JamfPlatform.Client.naming(permissions:_:)`** runs any of the client’s calls and, when the Platform API refuses
+  one, names the given Jamf Account permissions on the error, so its 403 hint lists them. A direct Jamf Pro connection’s
+  errors are passed on unchanged.
+- `JamfPlatform.Permission.categoriesRead`, `selfServiceRead` and `categoriesListReads`: listing categories
+  (`GET pro/v1/categories`) over the Platform API needs both `categories:read` and `self-service:read` (403 with only
+  the first, Jamf Pro 11.34.1). A direct connection needs only Read Categories.
+- **Demo mode answers `GET pro/v2/mobile-device-groups`** on the demo Jamf Pro servers, in the same shape as v1, which Jamf deprecated on 2026-05-28. v1 still answers.
+
+### Fixed
+- **A command refused before it reached the server is no longer reported as “may have been sent”:** a secure
+  connection that couldn’t be set up (an untrusted, expired or refused certificate, a failed handshake) or a request
+  the system wouldn’t send is a plain failure on Jamf Pro, Jamf School and Intune, as a server that couldn’t be
+  reached already was. Apple Business commands now say “Nothing was sent.” in these cases too.
+- **A command refused with HTTP 401 whose new sign-in then got no answer is a plain failure**, not “may have been
+  sent”: the refused request wasn’t carried out and the next one never left the Mac.
+
 ## 2.1.0 (2026-12-23)
 
 ### Changed

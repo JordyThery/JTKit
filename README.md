@@ -40,7 +40,7 @@ A connections list and editor for several services in one list. Names, addresses
 
 ### Jamf Pro, Jamf Platform API and Jamf School
 
-Sign-in with an API client or a username and password, with tokens renewed as needed. Every command that can’t be undone or takes a PIN, a record delete and Jamf School’s Move to Trash go only with the answered confirmation, for that one connection and once; a command canceled while its request is on its way is reported as possibly sent, never as not sent. Jamf Pro device lookups, records, PreStages, sites, recovery secrets and MDM commands through the Jamf Pro API (and Update Inventory through the Classic API); Blueprints, device groups, devices and environments through the Jamf Platform API, also as a gateway to Jamf Pro; devices, groups, locations, Automated Device Enrollment and commands in Jamf School. For software update reporting, read only: Jamf Pro groups with their members’ inventory, DDM status items typed as a software update status or read raw, Declaration Reporting, and a Blueprint’s software update enforcements. Requests to the Platform API can be limited per app: so many at a time, so many a second.
+Sign-in with an API client or a username and password, with tokens renewed as needed. Every command that can’t be undone or takes a PIN, a record delete and Jamf School’s Move to Trash go only with the answered confirmation, for that one connection and once; a command canceled while its request is on its way is reported as possibly sent, never as not sent. Jamf Pro device lookups, records, PreStages, sites, recovery secrets and MDM commands through the Jamf Pro API (and Update Inventory through the Classic API); Blueprints (with the values Jamf returns masked, such as Wi-Fi passwords, found by payload and key), device groups, devices and environments through the Jamf Platform API, also as a gateway to Jamf Pro; devices, groups, locations, Automated Device Enrollment and commands in Jamf School. For software update reporting, read only: Jamf Pro groups with their members’ inventory, DDM status items typed as a software update status or read raw, Declaration Reporting, and a Blueprint’s software update enforcements. Requests to the Platform API can be limited per app: so many at a time, so many a second.
 
 ### Software update rules
 
@@ -60,7 +60,7 @@ Microsoft Entra ID sign-in and Intune managed devices and device actions through
 
 ### Apple Business and Apple School Manager
 
-One client for both: devices, MDM servers, assignments, AppleCare coverage, Activation Lock and activities, paced to 18 requests a minute, below Apple’s limit of about 20 per organization. In Apple Business, device commands through its built-in device management (Lock, Wipe, Clear Passcode and Lost Mode), each confirmed for one organization and sent once. Writes such as Release from Organization take their confirmation too, for one organization and once, and are refused under tests.
+One client for both: devices, device management services, assignments, AppleCare coverage, Activation Lock and activities, paced to 18 requests a minute, below Apple’s limit of about 20 per organization. In Apple Business, device commands through its built-in device management (Lock, Wipe, Clear Passcode and Lost Mode), each confirmed for one organization and sent once. Writes such as Release from Organization take their confirmation too, for one organization and once, and are refused under tests.
 
 ### Demo Mode
 

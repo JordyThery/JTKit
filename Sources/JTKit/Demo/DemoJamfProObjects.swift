@@ -562,7 +562,8 @@ public nonisolated final class DemoJamfProObjects: @unchecked Sendable {
         case ("GET", "v1/computer-groups"):
             return DemoJSON.response(200, groups(["v3/computer-groups/smart-groups", "v3/computer-groups/static-groups"])
                 .map { ["id": "\($0.id)", "name": $0.name, "smartGroup": $0.smart] })
-        case ("GET", "v1/mobile-device-groups"):
+        // v1 is deprecated (Jamf, 2026-05-28) and answered while apps move to v2: same shape.
+        case ("GET", "v1/mobile-device-groups"), ("GET", "v2/mobile-device-groups"):
             return DemoJSON.response(200, groups(["v2/mobile-device-groups/smart-groups", "v2/mobile-device-groups/static-groups"])
                 .map { ["id": $0.id, "name": $0.name, "isSmartGroup": $0.smart] })
         case ("GET", "v1/device-enrollments/public-key"):
