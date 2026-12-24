@@ -63,6 +63,13 @@ Live checks (decided by Jordy on 2026-10-27):
 - Jamf Deployer’s live check keeps OpenTofu’s state and its store in a temporary folder and never pushes in Team Mode.
 - New UI test targets are added with Xcode’s own new-target tool, never by editing `project.pbxproj`.
 
+Clean-up after every run (decided by Jordy on 2026-12-24, after the overnight run of 23 December left about 45 GB in around 40 build folders in `/private/tmp/ovn`):
+- One build folder per app per run, reused for every step. A second one only when a step needs it (such as building against the published JTKit), deleted when that step is done.
+- Everything temporary for a run goes in one folder, `/private/tmp/<app or run name>-<date>`, so it’s clear which run it belongs to.
+- At the end of every run, also a failed or stopped one: first copy the reports and the logs that matter to `~/Developer/_release-gate` and check that no uncommitted work is left in the temporary folder; then delete that folder and shut down the simulators the run started.
+- Only delete what this run made. Never touch another run’s folders, shared Xcode caches, simulators another chat is using, Archives, or the release check’s allow-list.
+- Before a long or overnight run, check the free disk space; below 40 GB, say so and ask Jordy before starting. End every run report with one line: what was cleaned up, how much space it freed, and how much is free now.
+
 ## Working on JTKit and an app together
 
 Open `~/Developer/Apps.xcworkspace`. Because JTKit is in that workspace as a local package, every app in it builds against the local copy instead of the GitHub version.
