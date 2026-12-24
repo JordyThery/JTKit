@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Demo mode answers `GET pro/v2/mobile-device-groups`** on the demo Jamf Pro servers, in the same shape as v1, which Jamf deprecated on 2026-05-28. v1 still answers.
+
 ### Fixed
 - **A command refused before it reached the server is no longer reported as “may have been sent”:** a secure
   connection that couldn’t be set up (an untrusted, expired or refused certificate, a failed handshake) or a request
