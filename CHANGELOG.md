@@ -13,6 +13,12 @@
   components around it. With a new identifier, in a payload that never had the value or in a new Blueprint, the mask
   is refused with 400 `VALIDATION_FAILURE`; leaving the key out deletes the stored value.
   `DemoJamfPlatformServer.blueprint(id:)` returns the stored values.
+- **`JamfPlatform.Client.naming(permissions:_:)`** runs any of the client’s calls and, when the Platform API refuses
+  one, names the given Jamf Account permissions on the error, so its 403 hint lists them. A direct Jamf Pro connection’s
+  errors are passed on unchanged.
+- `JamfPlatform.Permission.categoriesRead`, `selfServiceRead` and `categoriesListReads`: listing categories
+  (`GET pro/v1/categories`) over the Platform API needs both `categories:read` and `self-service:read` (403 with only
+  the first, Jamf Pro 11.34.1). A direct connection needs only Read Categories.
 - **Demo mode answers `GET pro/v2/mobile-device-groups`** on the demo Jamf Pro servers, in the same shape as v1, which Jamf deprecated on 2026-05-28. v1 still answers.
 
 ### Fixed

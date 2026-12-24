@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import JTKit
+import JTKitTestSupport
 
 // Values the Blueprints API returns masked (2.2.0): the shared check, and the
 // demo server behaving as Jamf Pro 11.34.1 did. Made-up data only.
@@ -152,5 +153,53 @@ struct DemoMaskedValueTests {
         await #expect(throws: JamfPlatform.APIError.self) {
             try await blueprints.patchSteps(id: id, steps: try json(steps(profile(wifi(password: mask)))))
         }
+    }
+}
+
+@Suite("Permissions named on a refused request (2.2.0)")
+struct NamingPermissionsTests {
+    private func client(_ server: MockServer, direct: Bool = false) throws -> JamfPlatform.Client {
+        direct
+            ? try JamfPlatform.Client(baseURL: URL(string: "https://zz.jamfcloud.com")!, scope: .organization, server: .jamfPro,
+                                      tokens: FixedToken("tok"), recorder: RequestRecorder(session: server.session, log: nil), sleep: { _ in })
+            : try JamfPlatform.Client(baseURL: URL(string: "https://us.api.jamfcloud.com")!,
+                                      scope: .environment("6f2b3c1d-0000-4000-8000-000000000001"), tokens: FixedToken("tok"),
+                                      recorder: RequestRecorder(session: server.session, log: nil), sleep: { _ in })
+    }
+
+    @Test("Listing categories over the Platform API names categories:read and self-service:read")
+    func categories() async throws {
+        let server = MockServer { _ in .json(403, #"{"httpStatus":403,"errors":[{"code":"BAD_PERMISSIONS"}]}"#) }
+        let platform = try client(server)
+        await #expect {
+            _ = try await platform.naming(permissions: JamfPlatform.Permission.categoriesListReads) {
+                try await platform.allPages("pro/v1/categories", privilege: .readCategories) { $0["name"]?.stringValue }
+            }
+        } throws: { error in
+            let error = error as? JamfPlatform.APIError
+            let hint = error?.standardHints.joined() ?? ""
+            return error?.permissions == ["categories:read", "self-service:read"]
+                && hint.contains("“categories:read” and “self-service:read” permissions")
+        }
+        // a direct connection names the Jamf Pro privilege only
+        let direct = try client(server, direct: true)
+        await #expect {
+            _ = try await direct.naming(permissions: JamfPlatform.Permission.categoriesListReads) {
+                try await direct.allPages("api/v1/categories", privilege: .readCategories) { $0["name"]?.stringValue }
+            }
+        } throws: { error in
+            let error = error as? JamfPlatform.APIError
+            return error?.permissions == [] && error?.privileges == [.readCategories]
+        }
+    }
+
+    @Test("An answer passes through unchanged")
+    func passesThrough() async throws {
+        let server = MockServer { _ in .json(200, #"{"totalCount":1,"results":[{"id":"1","name":"ZZ Apps"}]}"#) }
+        let platform = try client(server)
+        let names = try await platform.naming(permissions: JamfPlatform.Permission.categoriesListReads) {
+            try await platform.allPages("pro/v1/categories", privilege: .readCategories) { $0["name"]?.stringValue }
+        }
+        #expect(names == ["ZZ Apps"])
     }
 }
