@@ -55,8 +55,9 @@ extension JamfPro {
             /// zone, or as a moment with an offset (`2026-11-09 22:59:12 +0000`),
             /// with a 24-hour or a 12-hour clock (`targetDate`, `targetLocal` read both).
             public var targetLocalDateTime: String?
-            /// When the pending version item last changed: the Jamf Pro
-            /// server’s local time, without a zone.
+            /// When the device reported this version (its version and build
+            /// items; a later change of its deadline alone doesn’t count): the
+            /// Jamf Pro server’s local time, without a zone.
             public var updated: String?
 
             public init(osVersion: String? = nil, buildVersion: String? = nil, targetLocalDateTime: String? = nil,
@@ -227,7 +228,10 @@ extension JamfPro {
             var pendingTimes: [String] = []
             for item in items {
                 values[item.key] = item.value
-                if item.key.hasPrefix("softwareupdate.pending-version"),
+                // when the device reported this version: its version keys (or the one nested item),
+                // not its deadline or any other key under the same prefix (a device can rewrite
+                // those long after, such as the stray `….pending-version.softwareupdate.target-local-date-time`)
+                if Self.pendingVersionKeys.contains(item.key),
                    let time = item.lastUpdateTime?.trimmingCharacters(in: .whitespaces), !time.isEmpty {
                     pendingTimes.append(time)
                 }
@@ -280,6 +284,15 @@ extension JamfPro {
             declarationIdentifiers = Self.declarationIdentifiers(in: items)
             activeDeclarationIdentifiers = Self.activeDeclarationIdentifiers(in: items)
         }
+
+        /// The status items that say which version is pending: the item
+        /// itself when Jamf Pro keeps it nested, or its flattened version and
+        /// build. Their newest time is `PendingVersion.updated`.
+        static let pendingVersionKeys: Set<String> = [
+            "softwareupdate.pending-version",
+            "softwareupdate.pending-version.os-version",
+            "softwareupdate.pending-version.build-version",
+        ]
 
         /// Every `identifier` under `management.declarations`, each once:
         /// a flattened `….identifier` key’s value, or each `identifier` in a
