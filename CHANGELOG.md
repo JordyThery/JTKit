@@ -1,5 +1,42 @@
 # Changelog
 
+## 2.3.0 (2026-12-27)
+
+### Changed
+- **Software update rules: only the Blueprint’s current deadline counts.** Once a Blueprint asks for a newer version, no
+  device counts as past the deadline of the older one: `DeviceStatus.pastDeadline` is measured against the current
+  target’s deadline only, whether the device reported the older version before or after the newer one was posted. A
+  late earlier step no longer sets it, and `DeadlineZones.zones` lists every device at its current target’s deadline
+  (no “…, earlier step” rows). `earlierStepVersion`, `earlierStepDeadline` and `earlierStepLapsed` are unchanged and
+  still say which earlier deadline a device missed, as does Inspect’s “Earlier step past its deadline”. Inspect no
+  longer calls a downloaded earlier step “Update stuck” while the current deadline hasn’t passed.
+- **Software update rules: a long install is 16 hours for a Mac** (`TargetRules.longInstallMac`), and stays 4 hours for
+  an iPhone or iPad (`TargetRules.longInstall`). A Mac that installs at its deadline at night often reports the new
+  version only at its next check-in the following day. The diagnosis and Inspect’s finding name the device’s own
+  number of hours. `TargetRules.installGrace` stays 4 hours.
+- **Software update rules, diagnoses.** A device in No activity that contacted Jamf after the update started reads
+  “Checks in, but hasn’t sent a status report since the update started”; without contact since, it keeps “No report
+  since the update started (switched off or not synced yet)”. A failure reason “No software updates found” reads “No
+  update offered (check deferrals and compatibility)”, as “No update found” does. “Software update failed.” reads
+  “Update failed (the device gave no details)”. What `needsAttention` counts is unchanged.
+- **A command that reached Jamf Pro, Jamf School or Intune and got no clear answer is `Outcome.unconfirmed`, not
+  `.failed`.** A 5xx answer, a timeout, a dropped connection or a cancel while the request was on its way, as for
+  Apple Business. The line (“Jamf Pro didn’t confirm the command (HTTP 504). It may have been sent: check the device
+  in Jamf Pro before sending it again.”) is in the new `DeviceOutcome.detail`. `ActivityLog.recordCommand` records
+  “… not confirmed for 1 device” as a warning with that line, never as a failure, and `Result.statusSummary` counts it
+  (“1 not confirmed.”). An app that shows `Outcome.line` for an unconfirmed device should show `DeviceOutcome.line`
+  instead, which gives the product’s own text.
+
+### Added
+- `TargetRules.longInstallMac` and `TargetRules.longInstall(isComputer:)`.
+- `MDMCommand.DeviceOutcome.detail` (an optional argument of its initializer) and `DeviceOutcome.line`.
+
+### Fixed
+- **A pending version’s report time (`PendingVersion.updated`) comes from its version keys:** the nested
+  `softwareupdate.pending-version` item, or its flattened `os-version` and `build-version`. It was the newest of every
+  key under that prefix, so a deadline or a stray key a device rewrote later made an old pending version count as
+  reported after the update started.
+
 ## 2.2.0 (2026-12-24)
 
 ### Added
