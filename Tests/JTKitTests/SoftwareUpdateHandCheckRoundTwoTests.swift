@@ -88,9 +88,9 @@ struct PendingVersionTextTests {
     }
 }
 
-@Suite("0.3: past the earlier step’s deadline, in the count and in Deadline per Time Zone")
+@Suite("A late earlier step, in the count and in Deadline per Time Zone")
 struct PastStepAgreementTests {
-    @Test("Downloaded and late, failed and late: past and listed at the step; still installing: neither; the number and rows agree")
+    @Test("Downloaded and late, failed and late, still installing: none is past the deadline, and all are listed at the current target")
     func agree() throws {
         func target(state: String) -> (JamfPro.SoftwareUpdateStatus, DeviceTarget) {
             let status = EarlierStepAndInstallTests.status(deadline: "2026-11-09 22:59:11 +0000", state: state)
@@ -102,12 +102,13 @@ struct PastStepAgreementTests {
                                    now: "2026-11-10T12:00:00")
         }
         #expect(devices.map(\.earlierStepVersion) == ["26.7.2", "26.7.2", "26.7.2"])
-        #expect(devices.map { $0.pastDeadline == true } == [true, true, false])
+        // only the Blueprint's current deadline (23 Nov) counts (2.3.0); the late step is kept to show
+        #expect(devices.map { $0.pastDeadline == true } == [false, false, false])
+        #expect(devices.map { $0.earlierStepLapsed == true } == [true, true, false])
         #expect(devices[1].category == .failed)
         let zones = DeadlineZones.zones(devices: devices, here: Sample.utc, now: Sample.date("2026-11-10T12:00:00"))
-        let atStep = zones.filter { $0.target == "26.7.2, earlier step" }
-        #expect(atStep.map(\.deviceCount).reduce(0, +) == devices.filter { $0.pastDeadline == true }.count)
-        // the one still installing is at its current target's deadline
-        #expect(zones.contains { $0.target == "26.7.3" && $0.deviceCount == 1 })
+        #expect(!zones.contains { $0.target?.contains("earlier step") == true })
+        #expect(zones.map(\.deviceCount).reduce(0, +) == 3)
+        #expect(zones.allSatisfy { ($0.deadline ?? .distantPast) > Sample.date("2026-11-22T00:00:00") })
     }
 }

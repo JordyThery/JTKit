@@ -147,7 +147,9 @@ extension SoftwareUpdateRules {
         public var earlierStepVersion: String?
         public var earlierStepDeadline: Date?
         public var earlierStepLocal: String?
-        /// The step’s own deadline has passed: it is the target again, late.
+        /// The step’s own deadline has passed: shown in the device’s detail.
+        /// It never makes the device past the deadline (`pastDeadline` is the
+        /// Blueprint’s current deadline only).
         public var earlierStepLapsed: Bool?
         /// The target pending with the deadline of this Blueprint’s earlier step: shown, not counted (`DeviceTarget`).
         public var carriedStepVersion: String?
@@ -272,10 +274,10 @@ extension SoftwareUpdateRules {
 
         /// Past the deadline by more than an install gets (`installGrace`): a
         /// downloaded update that still hasn’t installed is stuck. Without a
-        /// moment to measure from, past is past. A late earlier step is past
-        /// its own deadline by the grace already.
+        /// moment to measure from, past is past. Only the deadline that
+        /// counts (the Blueprint’s current one): a late earlier step doesn’t
+        /// make the device past it.
         func pastDeadlineByGrace(now: Date) -> Bool {
-            if earlierStepLapsed == true { return true }
             return pastDeadline == true && (deadlineMoment.map { now >= $0.addingTimeInterval(TargetRules.installGrace) } ?? true)
         }
 
@@ -474,7 +476,9 @@ extension SoftwareUpdateRules {
             let stale = (member.lastSeen ?? updated).map { ctx.now.timeIntervalSince($0) > Double(ctx.staleDays) * 86_400 } ?? false
             // installing for hours: with contact since, the device checks in
             // but sends no new status; without, it may be asleep
-            let installingLong = state == .installing && updated.map { ctx.now.timeIntervalSince($0) > TargetRules.longInstall } == true
+            // (16 hours for a Mac, 4 for an iPhone or iPad: `TargetRules.longInstall(isComputer:)`)
+            let longInstall = TargetRules.longInstall(isComputer: member.kind == .computer)
+            let installingLong = state == .installing && updated.map { ctx.now.timeIntervalSince($0) > longInstall } == true
             let contactSince = member.lastSeen.map { seen in
                 updated.map { seen >= $0.addingTimeInterval(TargetRules.laterContact) } ?? false
             } ?? false
@@ -508,6 +512,12 @@ extension SoftwareUpdateRules {
             let via = category == .otherUpdate ? pending.map { " (intermediate version \($0))" } ?? "" : ""
             let osName = osName(isComputer: member.kind == .computer, modelIdentifier: modelID ?? "")
 
+            // Jamf heard from the device after the update started (with no start: no such case)
+            let seenSinceStart: Bool = {
+                guard let start = ctx.since, let seen = member.lastSeen else { return false }
+                return seen >= start
+            }()
+
             let diagnosis: String
             switch true {
             case category == .onTarget: diagnosis = "On target"
@@ -517,11 +527,14 @@ extension SoftwareUpdateRules {
                 diagnosis = "Hardware can’t run \(osName) \(target?.major ?? 0) (stays on its last supported version)"
             case category == .notRead: diagnosis = "Update status couldn’t be read: not measured (refresh again)"
             case category == .offline: diagnosis = "Offline: no contact for more than \(ctx.staleDays) days"
+            // contact with Jamf since the update started, but no status report: it isn't switched off
+            case category == .noActivity && seenSinceStart:
+                diagnosis = "Checks in, but hasn’t sent a status report since the update started"
             case category == .noActivity: diagnosis = "No report since the update started (switched off or not synced yet)"
             case category == .noReport && input.statusProblem != nil: diagnosis = "Update status couldn’t be read"
             case category == .noReport: diagnosis = "No update status available"
             case state == .installing && installingLong && contactSince:
-                diagnosis = "Installing \(pending.map { "\($0) " } ?? "")for more than \(Int(TargetRules.longInstall / 3_600)) hours; "
+                diagnosis = "Installing \(pending.map { "\($0) " } ?? "")for more than \(Int(longInstall / 3_600)) hours; "
                     + "the device checks in but hasn’t reported a new status"
             // no check-in since it reported installing: it may be switched off, or stuck installing
             case state == .installing && installingLong:
@@ -546,8 +559,10 @@ extension SoftwareUpdateRules {
                 diagnosis = "Update files no longer available from Apple; check again after the device’s next check-in"
             case matches(errorNow, "extractor|catalog|[Dd]ownload|[Tt]imed ?[Oo]ut|XPC|digested|[Nn]etwork"):
                 diagnosis = "Download problem (device retries)"
-            case errorNow == "No update found" || matches(errorNow, "NoUpdateFound|no update found"):
+            case errorNow == "No update found" || matches(errorNow, "NoUpdateFound|no update found|[Nn]o software updates? found"):
                 diagnosis = "No update offered (check deferrals and compatibility)"
+            // the device's whole reason, which says nothing more than that it failed
+            case matches(errorNow, "^Software update failed\\.?$"): diagnosis = "Update failed (the device gave no details)"
             case !errorNow.isEmpty: diagnosis = "Other error: \(errorNow)"
             case os != nil && ctx.oldestMaintainedMajor.map { os!.major < $0 } == true:
                 diagnosis = "On \(osName) \(os!.major): check if the hardware supports a newer \(osName)"
@@ -639,9 +654,9 @@ extension SoftwareUpdateRules {
             status.deadlineLocal = target.deadlineLocal
             status.deadlineDate = target.deadlineDate
             status.deadlineOffset = target.deadlineOffset
+            // only the Blueprint's current deadline counts: once it asks for a newer version,
+            // a missed deadline of an earlier step is shown (`earlierStepLapsed`), never counted
             status.pastDeadline = status.category == .onTarget ? false
-                // a late earlier step: past that step's deadline, whatever the Blueprint's current one
-                : target.earlierStepLapsed ? true
                 : target.deadlineDate.map { $0 <= base.now }
                     ?? TargetRules.isPastDeadline(target.deadlineLocal, timeZone: input.member.timeZone, now: base.now)
             // downloaded and past the deadline by more than an install takes:

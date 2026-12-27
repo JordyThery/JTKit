@@ -63,24 +63,15 @@ extension SoftwareUpdateRules {
         /// common one, when it isn’t a whole hour from UTC, when its moment is
         /// hours off the most common one for its target, or when it has no zone.
         public static func zones(devices: [DeviceStatus], here: TimeZone = .current, now: Date = Date()) -> [DeadlineZone] {
-            // a device that counts as past its earlier step's own deadline (passed by the grace,
-            // not installing, also when it failed) is listed at that step and its deadline; one
-            // still installing the step stays at its current target's deadline
+            // every device is listed at the deadline that counts, its current target's: an earlier
+            // step, also one whose own deadline passed, is in the device's detail only
             let shown = devices.map { device -> DeviceStatus in
                 // the target pending with the earlier step's deadline: labeled, at the deadline that
                 // counts (the Blueprint's), never at the passed step deadline it doesn't count against
-                if let step = device.carriedStepVersion, let target = device.targetVersion {
-                    var carried = device
-                    carried.targetVersion = "\(target), still holds the deadline of earlier step \(step)"
-                    return carried
-                }
-                guard let step = device.earlierStepVersion, device.earlierStepLapsed == true, device.pastDeadline == true,
-                      device.earlierStepDeadline != nil || device.earlierStepLocal != nil else { return device }
-                var stepped = device
-                stepped.targetVersion = "\(step), earlier step"
-                stepped.deadlineDate = device.earlierStepDeadline
-                stepped.deadlineLocal = device.earlierStepLocal ?? device.earlierStepDeadline.map { TargetRules.localText($0, offset: 0) }
-                return stepped
+                guard let step = device.carriedStepVersion, let target = device.targetVersion else { return device }
+                var carried = device
+                carried.targetVersion = "\(target), still holds the deadline of earlier step \(step)"
+                return carried
             }
             let withDeadline = shown.filter { $0.deadlineLocal != nil || $0.deadlineDate != nil }
             guard !withDeadline.isEmpty else { return [] }

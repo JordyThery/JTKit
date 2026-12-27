@@ -30,7 +30,9 @@ struct DiagnosisFixTests {
         var mac = Sample.mac("1", os: "26.7.2", model: "MacBookPro18,3")
         mac.lastContact = Sample.date("2026-11-23T22:59:58")
         let report = Self.installing("26.7.3", since: "2026-11-23T22:59:58")
-        let device = Self.classify(mac, report, now: "2026-11-24T06:33:00")
+        // a Mac gets 16 hours (2.3.0): the next morning it is still just installing
+        #expect(Self.classify(mac, report, now: "2026-11-24T06:33:00").diagnosis == "Installing now")
+        let device = Self.classify(mac, report, now: "2026-11-24T16:00:00")
         #expect(device.diagnosis == "Installing since \(InspectFindings.dayTime(Sample.date("2026-11-23T22:59:58")))" + Self.noContact)
         #expect(!device.diagnosis.contains("2026"))
         #expect(device.category == .inProgress && device.needsAttention)
@@ -41,8 +43,8 @@ struct DiagnosisFixTests {
         #expect(Self.classify(iPad, iPadReport, target: "27.2.1", now: "2026-11-25T05:04:00").diagnosis.hasSuffix(Self.noContact))
         // a check-in an hour after the report: it checks in but sends nothing new
         mac.lastContact = Sample.date("2026-11-23T23:59:58")
-        #expect(Self.classify(mac, report, now: "2026-11-24T06:33:00").diagnosis
-                == "Installing 26.7.3 for more than 4 hours; the device checks in but hasn’t reported a new status")
+        #expect(Self.classify(mac, report, now: "2026-11-24T16:00:00").diagnosis
+                == "Installing 26.7.3 for more than 16 hours; the device checks in but hasn’t reported a new status")
     }
 
     @Test("A wrong server time zone makes the same report look an hour earlier, so the contact looks later; the check sees it")
@@ -51,7 +53,7 @@ struct DiagnosisFixTests {
         var mac = Sample.mac("1", os: "26.7.2", model: "MacBookPro18,3")
         mac.lastContact = Sample.date("2026-11-23T22:59:58")
         let report = Self.installing("26.7.3", since: "2026-11-23T22:59:58")
-        #expect(Self.classify(mac, report, now: "2026-11-24T06:33:00", zone: amsterdam).diagnosis.hasSuffix("checks in but hasn’t reported a new status"))
+        #expect(Self.classify(mac, report, now: "2026-11-24T16:00:00", zone: amsterdam).diagnosis.hasSuffix("checks in but hasn’t reported a new status"))
         // three devices whose report and contact are the same moment in UTC
         let samples: [(lastContact: Date?, statusTime: String?)] = [
             (Sample.date("2026-11-23T22:59:58"), "2026-11-23T22:59:58.938"),

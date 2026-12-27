@@ -15,13 +15,13 @@ struct LateStepAndEdgeCaseTests {
 
     // MARK: Earlier steps
 
-    @Test("Downloading or failed days after the step’s deadline: late as well")
+    @Test("Downloading or failed days after the step’s deadline: marked late as well, not past the Blueprint’s deadline")
     func lateOtherStates() {
         for state in ["downloading", "failed"] {
             let target = Step.target(Self.prepared(state: state), now: "2026-11-12T09:00:00")
             #expect(target.version == "26.7.3" && target.earlierStepLapsed, "\(state)")
             let device = Sample.classify(Step.member, Self.prepared(state: state), target: target, now: "2026-11-12T09:00:00")
-            #expect(device.pastDeadline == true, "\(state)")
+            #expect(device.pastDeadline == false && device.earlierStepLapsed == true, "\(state)")
         }
     }
 
