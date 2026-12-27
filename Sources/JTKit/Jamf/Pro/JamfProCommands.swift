@@ -405,6 +405,8 @@ extension JamfPlatform.Client {
 nonisolated struct CommandRun {
     private var targets: [MDMCommand.Target]
     private var outcomes: [MDMCommand.Outcome?]
+    /// The product’s own line for an outcome (`DeviceOutcome.detail`).
+    private var details: [String?]
     private let command: String
     /// Names the server in "didn’t confirm the command" (2.0.0).
     private let product: MDMCommand.Product
@@ -413,6 +415,7 @@ nonisolated struct CommandRun {
     init(targets: [MDMCommand.Target], command: String, product: MDMCommand.Product) {
         self.targets = targets
         outcomes = Array(repeating: nil, count: targets.count)
+        details = Array(repeating: nil, count: targets.count)
         self.command = command
         self.product = product
     }
@@ -426,8 +429,9 @@ nonisolated struct CommandRun {
     }
 
     /// Runs one request for several devices (2.0.0). Canceled while a write
-    /// was on its way, every one of them "may have been sent": it fails with
-    /// `MDMCommand.unconfirmedMessage(on:)`, never `.skipped(.stopped)`.
+    /// was on its way, every one of them "may have been sent": `.unconfirmed`
+    /// (2.3.0; a failure before) with `MDMCommand.unconfirmedMessage(on:)`,
+    /// never `.skipped(.stopped)`.
     ///
     /// A write that reached the server and ended in a 5xx, a timeout or a
     /// dropped connection (2.1.0) may also have been carried out: with
@@ -443,23 +447,30 @@ nonisolated struct CommandRun {
             try await RequestDispatch.$current.withValue(dispatch) { try await body() }
         } catch is CancellationError {
             if dispatch.inFlight {
-                for target in batch { set(target, .failed(MDMCommand.unconfirmedMessage(on: product))) }
+                for target in batch { setUnconfirmed(target, MDMCommand.unconfirmedMessage(on: product)) }
             }
             throw CancellationError()
         } catch {
             if settlesUnconfirmed, let detail = dispatch.unconfirmedDetail(after: error) {
-                for target in batch { set(target, .failed(MDMCommand.unconfirmedMessage(on: product, detail: detail))) }
+                for target in batch { setUnconfirmed(target, MDMCommand.unconfirmedMessage(on: product, detail: detail)) }
             }
             throw error
         }
     }
 
-    mutating func set(_ target: MDMCommand.Target, _ outcome: MDMCommand.Outcome) {
+    mutating func set(_ target: MDMCommand.Target, _ outcome: MDMCommand.Outcome, detail: String? = nil) {
         // the first target still without an outcome, so a device listed twice
         // gets both
         if let index = targets.indices.first(where: { targets[$0] == target && outcomes[$0] == nil }) {
             outcomes[index] = outcome
+            details[index] = detail
         }
+    }
+
+    /// The command may have been sent (2.3.0): not confirmed, never failed,
+    /// with the product’s line that says to check the device first.
+    mutating func setUnconfirmed(_ target: MDMCommand.Target, _ message: String) {
+        set(target, .unconfirmed, detail: message)
     }
 
     /// Stopped: every device still without an outcome wasn’t sent to.
@@ -479,12 +490,13 @@ nonisolated struct CommandRun {
             let outcome = try await RequestDispatch.$current.withValue(dispatch) { try await body() }
             set(target, outcome)
         } catch is CancellationError {
-            if dispatch.inFlight { set(target, .failed(MDMCommand.unconfirmedMessage(on: product))) }
+            if dispatch.inFlight { setUnconfirmed(target, MDMCommand.unconfirmedMessage(on: product)) }
             throw CancellationError()
         } catch {
-            // reached the server, then a 5xx, a timeout or a dropped connection (2.1.0)
+            // reached the server, then a 5xx, a timeout or a dropped connection (2.1.0):
+            // not confirmed, never failed (2.3.0)
             if let detail = dispatch.unconfirmedDetail(after: error) {
-                set(target, .failed(MDMCommand.unconfirmedMessage(on: product, detail: detail)))
+                setUnconfirmed(target, MDMCommand.unconfirmedMessage(on: product, detail: detail))
             } else {
                 set(target, .failed(error.localizedDescription))
             }
@@ -493,7 +505,9 @@ nonisolated struct CommandRun {
 
     var result: MDMCommand.Result {
         MDMCommand.Result(command: command,
-                          outcomes: zip(targets, outcomes).map { MDMCommand.DeviceOutcome(target: $0, outcome: $1 ?? .failed("not sent.")) },
+                          outcomes: targets.indices.map {
+                              MDMCommand.DeviceOutcome(target: targets[$0], outcome: outcomes[$0] ?? .failed("not sent."), detail: details[$0])
+                          },
                           warning: warning)
     }
 }

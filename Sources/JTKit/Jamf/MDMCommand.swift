@@ -445,7 +445,7 @@ extension MDMCommand {
         /// The run was stopped (a wait before a retry ended with
         /// `RequestWaits.cancelAll()`, or the task canceled) before this
         /// device’s request was sent (1.3.2). A request canceled while on its
-        /// way is never this (2.0.0): it fails with
+        /// way is never this (2.0.0): it is `Outcome.unconfirmed`, with
         /// `MDMCommand.unconfirmedMessage(on:)`.
         case stopped
 
@@ -1003,9 +1003,13 @@ extension MDMCommand {
         /// when it gave one, nil when it gave none (1.17.2: then the line is
         /// `ABM.unexplainedRejection`). Nothing was sent to the device.
         case rejected(String?)
-        /// Apple Business answered with a server error or not at all: the
-        /// command may have been sent. Never repeated, never counted as sent
-        /// or failed.
+        /// The server answered with a server error or not at all once the
+        /// request was on its way (a 5xx, a timeout, a dropped connection, or
+        /// canceled meanwhile): the command may have been sent. Never
+        /// repeated, never counted as sent or failed. Apple Business since
+        /// 1.17.0; Jamf Pro, Jamf School and Intune since 2.3.0 (they
+        /// reported it as `failed` with the same text before), with the
+        /// product’s own line in `DeviceOutcome.detail`.
         case unconfirmed
         /// A status word Apple Business reports that JTKit doesn’t know,
         /// shown as written, never as a failure.
@@ -1025,8 +1029,8 @@ extension MDMCommand {
     public static let unconfirmedMessage = "Apple Business didn’t confirm the command. It may have been sent: check the device in Apple Business before sending it again."
 
     /// A Jamf Pro command canceled while its request was on its way (1.17.0
-    /// for Lost Mode, 2.0.0 for every command): reported as a failure with
-    /// this text, never as not sent.
+    /// for Lost Mode, 2.0.0 for every command): never reported as not sent.
+    /// The line of an `unconfirmed` outcome on Jamf Pro (2.3.0).
     public static let jamfProUnconfirmedMessage = "Jamf Pro didn’t confirm the command. It may have been sent: check the device in Jamf Pro before sending it again."
 
     /// A command canceled while its request was on its way (2.0.0): it may
@@ -1060,11 +1064,22 @@ extension MDMCommand {
     public struct DeviceOutcome: Sendable, Hashable {
         public var target: Target
         public var outcome: Outcome
+        /// The outcome in the product’s own words, when the outcome itself
+        /// can’t say it (2.3.0): for `unconfirmed` on Jamf Pro, Jamf School
+        /// and Intune, “Jamf Pro didn’t confirm the command (HTTP 504). It
+        /// may have been sent: check the device in Jamf Pro before sending it
+        /// again.” Nil for Apple Business, whose line `Outcome.line` gives.
+        public var detail: String?
 
-        public init(target: Target, outcome: Outcome) {
+        public init(target: Target, outcome: Outcome, detail: String? = nil) {
             self.target = target
             self.outcome = outcome
+            self.detail = detail
         }
+
+        /// After "SERIAL: ": `detail` when the product gave one, else the
+        /// outcome’s own line (`Outcome.line`).
+        public var line: String? { detail ?? outcome.line }
     }
 
     /// The command’s result, device by device. A command is never repeated
@@ -1093,7 +1108,9 @@ extension MDMCommand {
         public var sent: [Target] { outcomes.filter { $0.outcome.reachedDevice }.map(\.target) }
 
         /// "2 acknowledged, 1 waiting for the device." for Apple Business,
-        /// nil when no device has an Apple status (1.17.0).
+        /// nil when no device has an Apple status (1.17.0). On the other
+        /// products only an unconfirmed command gives one (2.3.0): "1 not
+        /// confirmed."
         public var statusSummary: String? {
             var acknowledged = 0, waiting = 0, failed = 0, rejected = 0, unconfirmed = 0, other = 0
             for item in outcomes {
@@ -1143,7 +1160,7 @@ extension MDMCommand {
                 case .skipped(let reason): lines.append("\(item.target.serial): \(reason.line)")
                 case .notProcessed: notProcessed.append(item.target.serial)
                 case .waitingForDevice, .rejected, .unconfirmed, .reported:
-                    lines.append("\(item.target.serial): \(item.outcome.line ?? "")")
+                    lines.append("\(item.target.serial): \(item.line ?? "")")
                 }
             }
             if !notProcessed.isEmpty {
@@ -1211,8 +1228,10 @@ extension ActivityLog {
     /// One "Action" entry for a command: how many devices it went to, and
     /// every one it didn’t reach with the reason, in the note. Failed when a
     /// device failed or wasn’t processed (or `failure` says the whole command
-    /// failed); a warning when devices were only skipped. Every device is
-    /// masked in the bug-report export.
+    /// failed); a warning when devices were only skipped or not confirmed
+    /// (“… not confirmed for 1 device”, with the advice to check the device
+    /// first, on every product since 2.3.0). Every device is masked in the
+    /// bug-report export.
     public func recordCommand(
         _ title: String,
         outcomes: [MDMCommand.DeviceOutcome],
@@ -1260,7 +1279,7 @@ extension ActivityLog {
                 failed = true
                 lines.append("\(item.target.serial): \(item.outcome.line ?? "")")
             case .waitingForDevice, .unconfirmed, .reported:
-                lines.append("\(item.target.serial): \(item.outcome.line ?? "")")
+                lines.append("\(item.target.serial): \(item.line ?? "")")
             }
         }
         let onlyAcknowledged = outcomes.allSatisfy { $0.outcome == .sent || $0.outcome == .acknowledged }

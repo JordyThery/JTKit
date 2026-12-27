@@ -67,7 +67,9 @@ struct CanceledInFlightTests {
                                            approval: try approve(.wipeMobile, [iPad, iPad2], on: .jamfPro,
                                                                  destination: client.commandDestination))
         // the first was on its way; the second was never sent
-        #expect(result.outcomes.map(\.outcome) == [.failed(MDMCommand.jamfProUnconfirmedMessage), .skipped(.stopped)])
+        // (not confirmed since 2.3.0, a failure with the same text before)
+        #expect(result.outcomes.map(\.outcome) == [.unconfirmed, .skipped(.stopped)])
+        #expect(result.outcomes.map(\.detail) == [MDMCommand.jamfProUnconfirmedMessage, nil])
         #expect(server.requests.filter { $0.method == "POST" }.count == 1)
     }
 
@@ -75,7 +77,8 @@ struct CanceledInFlightTests {
         let server = MockServer { _ in throw URLError(.cancelled) }
         let client = try jamfPro(server)
         let result = try await client.send(.restartMobile, to: [iPad, iPad2], approval: nil)
-        #expect(result.outcomes.map(\.outcome) == Array(repeating: .failed(MDMCommand.jamfProUnconfirmedMessage), count: 2))
+        #expect(result.outcomes.map(\.outcome) == [.unconfirmed, .unconfirmed])
+        #expect(result.outcomes.map(\.detail) == Array(repeating: MDMCommand.jamfProUnconfirmedMessage, count: 2))
     }
 
     @Test func aReadCanceledBeforeTheWriteIsNotSent() async throws {
@@ -95,7 +98,8 @@ struct CanceledInFlightTests {
         let result = try await client.send(.wipeMobile, to: [device],
                                            approval: try approve(.wipeMobile, [device], on: .jamfSchool,
                                                                  destination: client.commandDestination))
-        #expect(result.outcomes.map(\.outcome) == [.failed(MDMCommand.unconfirmedMessage(on: .jamfSchool))])
+        #expect(result.outcomes.map(\.outcome) == [.unconfirmed])
+        #expect(result.outcomes.map(\.detail) == [MDMCommand.unconfirmedMessage(on: .jamfSchool)])
     }
 
     @Test func intuneCanceledInFlight() async throws {
@@ -106,7 +110,8 @@ struct CanceledInFlightTests {
         let result = try await client.send(.wipeMobile, to: devices,
                                            approval: try approve(.wipeMobile, devices, on: .intune,
                                                                  destination: client.commandDestination))
-        #expect(result.outcomes.map(\.outcome) == [.failed(MDMCommand.unconfirmedMessage(on: .intune)), .skipped(.stopped)])
+        #expect(result.outcomes.map(\.outcome) == [.unconfirmed, .skipped(.stopped)])
+        #expect(result.outcomes.map(\.detail) == [MDMCommand.unconfirmedMessage(on: .intune), nil])
     }
 
     @Test func theActivityLogSaysNotConfirmedOrDidntReachTheDevice() {

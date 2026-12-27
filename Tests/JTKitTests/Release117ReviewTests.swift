@@ -118,6 +118,7 @@ struct Release117ReviewTests {
                                                    on: .jamfPro, connectionName: "Lab Jamf",
                                                    destination: client.commandDestination).approve()
         let result = try await client.send(.playLostModeSound, to: [target], approval: approval)
-        #expect(result.outcomes.map(\.outcome) == [.failed(MDMCommand.jamfProUnconfirmedMessage)])
+        #expect(result.outcomes.map(\.outcome) == [.unconfirmed])
+        #expect(result.outcomes.map(\.detail) == [MDMCommand.jamfProUnconfirmedMessage])
     }
 }
