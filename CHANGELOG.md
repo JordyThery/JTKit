@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **`Scripts/test-lock.sh`:** runs a UI test while holding the release check’s lock, so one UI test or release check runs at a time on a Mac. It waits while another holds it.
+- **`Scripts/sign-and-notarize.sh`:** archives an app from its own project, exports it with Developer ID, notarizes, staples and checks it, and makes the zip.
+
+### Changed
+- A release check that can’t start because a UI test holds the lock names that test.
+
 ## 2.3.0 (2026-12-28)
 
 ### Changed
