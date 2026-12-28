@@ -121,7 +121,7 @@ struct EarlierStepWindowTests {
         #expect(Self.target(local, catalog: Self.windowCatalog).earlierStepVersion == nil)
     }
 
-    @Test("A step taken through the window or awaiting sync whose own deadline passed still counts as past its deadline")
+    @Test("A step taken through the window or awaiting sync whose own deadline passed is marked late, and doesn’t count as past the deadline")
     func lapsedThroughWindow() {
         let later = Sample.date("2026-11-21T12:00:00")
         let status = Self.status(deadline: "2026-11-19 22:59:00 +0000")
@@ -130,7 +130,7 @@ struct EarlierStepWindowTests {
                                      reported: ["2026-11-19T22:59:00"])
             #expect(target.earlierStepVersion == "27.2" && target.earlierStepLapsed)
             let device = Sample.classify(Sample.mac(os: "27.1", model: "Mac15,12"), status, target: target, now: "2026-11-21T12:00:00")
-            #expect(device.pastDeadline == true)
+            #expect(device.pastDeadline == false && device.earlierStepLapsed == true)
         }
     }
 
@@ -515,7 +515,7 @@ struct HandCheckFixTests {
         #expect(result.findings.contains { $0.cause == "Not evaluated since the update started" })
     }
 
-    @Test("Deadline per Time Zone: an earlier step is listed at its passed deadline only when the device counts as past it")
+    @Test("Deadline per Time Zone: a device with an earlier step is listed at its current target’s deadline, also when the step is late")
     func earlierStepZone() {
         var device = InspectCurrentDeclarationsTests.row().2
         device.targetVersion = "27.2.1"
@@ -526,12 +526,15 @@ struct HandCheckFixTests {
         device.earlierStepLapsed = nil
         device.pastDeadline = false
         #expect(DeadlineZones.zones(devices: [device], now: Sample.now).map(\.target) == ["27.2.1"])
-        // lapsed and counted as past: at the step and its deadline, for any major
+        // the step's own deadline passed (2.3.0): only the current deadline counts, so it stays there,
+        // before and after that deadline passes
         device.earlierStepLapsed = true
-        device.pastDeadline = true
-        let zones = DeadlineZones.zones(devices: [device], now: Sample.now)
-        #expect(zones.map(\.target) == ["27.2, earlier step"])
-        #expect(zones.first?.deadline == device.earlierStepDeadline)
+        for past in [false, true] {
+            device.pastDeadline = past
+            let zones = DeadlineZones.zones(devices: [device], now: Sample.now)
+            #expect(zones.map(\.target) == ["27.2.1"])
+            #expect(zones.first?.deadline != device.earlierStepDeadline)
+        }
     }
 
     @Test("Another Blueprint’s declaration is named without its ID")

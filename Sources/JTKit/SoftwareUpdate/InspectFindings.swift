@@ -365,14 +365,20 @@ extension SoftwareUpdateRules {
             if let state = status?.installState, state.isBusy, pendingIsNewer, let updated, !offline {
                 let pendingVersion = status?.pendingVersion?.osVersion ?? "?"
                 // past the deadline that counts (the rule’s, for a stale report), as the row says
-                if state == .prepared && row?.pastDeadlineByGrace(now: ctx.now) == true {
+                // this Blueprint's earlier step, left past its own deadline: said as it is, and not
+                // as stuck after the deadline (only the Blueprint's current deadline counts)
+                let lateStep = row?.earlierStepLapsed == true && row?.earlierStepVersion == status?.pendingVersion?.osVersion
+                if state == .prepared && lateStep && row?.pastDeadline != true {
+                    add("Update downloaded", "\(osName) \(pendingVersion) is downloaded but wasn’t installed by its own deadline; "
+                        + "only the Blueprint’s current deadline counts, and it hasn’t passed")
+                } else if state == .prepared && row?.pastDeadlineByGrace(now: ctx.now) == true {
                     add("Update stuck", "\(osName) \(pendingVersion) is downloaded but not installed after its deadline (last change \(ago(updated, now: ctx.now))); a restart of the device usually gets it going")
                 } else if state == .prepared && row?.pastDeadline == true {
                     add("Update downloaded", "\(osName) \(pendingVersion) is downloaded; the deadline has just passed, so it installs now")
                 } else if state == .prepared {
                     add("Update downloaded", "\(osName) \(pendingVersion) is downloaded and installs at the deadline")
-                } else if state == .installing, ctx.now.timeIntervalSince(updated) > TargetRules.longInstall {
-                    let hours = Int(TargetRules.longInstall / 3_600)
+                } else if state == .installing, ctx.now.timeIntervalSince(updated) > TargetRules.longInstall(isComputer: member.kind == .computer) {
+                    let hours = Int(TargetRules.longInstall(isComputer: member.kind == .computer) / 3_600)
                     if member.lastSeen.map({ $0 >= updated.addingTimeInterval(TargetRules.laterContact) }) == true {
                         // a current install that doesn't finish comes first
                         findings.insert(Finding(cause: "Installing for more than \(hours) hours",

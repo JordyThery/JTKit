@@ -40,6 +40,12 @@ private func message(_ outcome: MDMCommand.Outcome) -> String {
     return "\(outcome)"
 }
 
+/// The text of an unconfirmed command (2.3.0: the outcome is `.unconfirmed`,
+/// its line in `DeviceOutcome.detail`); a failure’s own text otherwise.
+private func line(_ item: MDMCommand.DeviceOutcome) -> String {
+    item.outcome == .unconfirmed ? item.detail ?? "" : message(item.outcome)
+}
+
 @MainActor
 @Suite("2.1.0: a command that reached the server and got no clear answer may have been sent")
 struct UnconfirmedWriteTests {
@@ -52,7 +58,8 @@ struct UnconfirmedWriteTests {
         let result = try await client.send(.wipeMobile, to: [iPad],
                                            approval: try approve(.wipeMobile, [iPad], on: .jamfPro,
                                                                  destination: client.commandDestination))
-        let text = message(result.outcomes[0].outcome)
+        #expect(result.outcomes[0].outcome == .unconfirmed)
+        let text = line(result.outcomes[0])
         #expect(text.hasPrefix("Jamf Pro didn’t confirm the command ("))
         #expect(text.contains("It may have been sent"))
     }
@@ -61,9 +68,10 @@ struct UnconfirmedWriteTests {
         let server = MockServer { _ in .json(504, "{}") }
         let client = try jamfPro(server)
         let result = try await client.send(.restartMobile, to: [iPad, iPad2], approval: nil)
-        #expect(result.outcomes.map(\.outcome)
-                == Array(repeating: .failed(MDMCommand.unconfirmedMessage(on: .jamfPro, detail: "HTTP 504")), count: 2))
-        #expect(message(result.outcomes[0].outcome)
+        #expect(result.outcomes.map(\.outcome) == [.unconfirmed, .unconfirmed])
+        #expect(result.outcomes.map(\.detail)
+                == Array(repeating: MDMCommand.unconfirmedMessage(on: .jamfPro, detail: "HTTP 504"), count: 2))
+        #expect(line(result.outcomes[0])
                 == "Jamf Pro didn’t confirm the command (HTTP 504). It may have been sent: check the device in Jamf Pro before sending it again.")
     }
 
@@ -94,7 +102,8 @@ struct UnconfirmedWriteTests {
         let result = try await client.send(.wipeMobile, to: [device],
                                            approval: try approve(.wipeMobile, [device], on: .jamfSchool,
                                                                  destination: client.commandDestination))
-        #expect(result.outcomes.map(\.outcome) == [.failed(MDMCommand.unconfirmedMessage(on: .jamfSchool, detail: "HTTP 502"))])
+        #expect(result.outcomes.map(\.outcome) == [.unconfirmed])
+        #expect(result.outcomes.map(\.detail) == [MDMCommand.unconfirmedMessage(on: .jamfSchool, detail: "HTTP 502")])
     }
 
     @Test func intuneWipeConnectionLost() async throws {
@@ -104,7 +113,8 @@ struct UnconfirmedWriteTests {
         let result = try await client.send(.wipeMobile, to: devices,
                                            approval: try approve(.wipeMobile, devices, on: .intune,
                                                                  destination: client.commandDestination))
-        let text = message(result.outcomes[0].outcome)
+        #expect(result.outcomes[0].outcome == .unconfirmed)
+        let text = line(result.outcomes[0])
         #expect(text.hasPrefix("Intune didn’t confirm the command ("))
         #expect(text.hasSuffix("check the device in Intune before sending it again."))
     }

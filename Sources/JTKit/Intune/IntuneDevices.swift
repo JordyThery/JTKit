@@ -283,14 +283,19 @@ extension Graph.Client {
                 outcomes.append(.init(target: target, outcome: .sent))
             } catch is CancellationError {
                 stopped = true
-                // canceled on its way: it may have arrived, never "not sent"
-                outcomes.append(.init(target: target, outcome: dispatch.inFlight
-                                      ? .failed(MDMCommand.unconfirmedMessage(on: .intune)) : .skipped(.stopped)))
+                // canceled on its way: it may have arrived, never "not sent" (not confirmed, 2.3.0)
+                outcomes.append(dispatch.inFlight
+                                ? .init(target: target, outcome: .unconfirmed, detail: MDMCommand.unconfirmedMessage(on: .intune))
+                                : .init(target: target, outcome: .skipped(.stopped)))
             } catch {
-                // reached Graph, then a 5xx, a timeout or a dropped connection (2.1.0)
-                let detail = dispatch.unconfirmedDetail(after: error)
-                outcomes.append(.init(target: target, outcome: .failed(detail.map { MDMCommand.unconfirmedMessage(on: .intune, detail: $0) }
-                                                                      ?? error.localizedDescription)))
+                // reached Graph, then a 5xx, a timeout or a dropped connection (2.1.0):
+                // not confirmed, never failed (2.3.0)
+                if let detail = dispatch.unconfirmedDetail(after: error) {
+                    outcomes.append(.init(target: target, outcome: .unconfirmed,
+                                          detail: MDMCommand.unconfirmedMessage(on: .intune, detail: detail)))
+                } else {
+                    outcomes.append(.init(target: target, outcome: .failed(error.localizedDescription)))
+                }
             }
         }
         return MDMCommand.Result(command: title, outcomes: outcomes)

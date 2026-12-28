@@ -63,7 +63,13 @@ struct ClassificationTests {
         let device = S.classify(S.iPad(), S.status([("device.operating-system.version", "26.7.1")], time: "2026-10-01T00:00:00"),
                                 context: S.context(since: S.updateStarted))
         #expect(device.category == .noActivity)
-        #expect(device.diagnosis == "No report since the update started (switched off or not synced yet)")
+        // its last contact (5 Nov) is after the update started (1 Nov): it isn't switched off
+        #expect(device.diagnosis == "Checks in, but hasn’t sent a status report since the update started")
+        let silent = S.classify(S.iPad(lastContact: S.date("2026-10-20T10:00:00")),
+                                S.status([("device.operating-system.version", "26.7.1")], time: "2026-10-01T00:00:00"),
+                                context: S.context(since: S.updateStarted))
+        #expect(silent.category == .noActivity)
+        #expect(silent.diagnosis == "No report since the update started (switched off or not synced yet)")
     }
 
     @Test("Status times are read in the Jamf Pro server’s time zone")

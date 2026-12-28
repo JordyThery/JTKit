@@ -306,8 +306,16 @@ extension SoftwareUpdateRules {
         /// before it is called stuck: devices start installing at the deadline.
         public static let installGrace: TimeInterval = 4 * 3_600
         /// Installing for longer than this while the device keeps checking in:
-        /// pointed out (a minor update installs well within an hour).
+        /// pointed out. The limit for iPhones and iPads (they report the new
+        /// version within minutes of installing); a Mac’s is `longInstallMac`.
         public static let longInstall: TimeInterval = 4 * 3_600
+        /// The same limit for a Mac: a Mac that installs at its deadline at
+        /// night reports the new version at its next check-in, often the next
+        /// morning (seen up to 28 hours after the start), so 4 hours flagged
+        /// Macs that were on target a day later.
+        public static let longInstallMac: TimeInterval = 16 * 3_600
+        /// The limit for a device: `longInstallMac` for a Mac, `longInstall` otherwise.
+        public static func longInstall(isComputer: Bool) -> TimeInterval { isComputer ? longInstallMac : longInstall }
         /// A contact counts as a later check-in only this long after the status
         /// report: a single check-in writes both, a few seconds from each other.
         public static let laterContact: TimeInterval = 30 * 60
@@ -608,8 +616,9 @@ extension SoftwareUpdateRules {
         /// reported after the update started, like any pending version. The
         /// rule’s version and deadline always count and the step is kept to
         /// show; once it can’t be under way any more (not installing, its own
-        /// deadline plus `installGrace` passed), it is marked late, and the
-        /// device counts as past that deadline.
+        /// deadline plus `installGrace` passed), it is marked late
+        /// (`earlierStepLapsed`), to show in the device’s detail. The device
+        /// never counts as past that deadline: only the rule’s deadline counts.
         ///
         /// Apple’s public catalog keeps current versions only, so once it posts
         /// a newer one the step’s own posting date can be gone from it.
