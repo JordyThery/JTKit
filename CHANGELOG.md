@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.0 (2026-12-27)
+## 2.3.0 (2026-12-28)
 
 ### Changed
 - **Software update rules: only the Blueprint’s current deadline counts.** Once a Blueprint asks for a newer version, no
