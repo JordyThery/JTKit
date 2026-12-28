@@ -47,6 +47,7 @@
 #
 # One release check per Mac at a time: a lock in state/ beside the
 # allow-list; a second check stops before it reads or changes anything.
+# UI tests outside a release check take the same lock through test-lock.sh.
 #
 # A test selection passes only when it ran at least one test and, except the
 # unit tests (where live checks skip themselves), skipped none; a live step
@@ -623,8 +624,10 @@ rc_lock() {
     done
     if [[ ! -e "$held" ]]; then
         kill "$RC_LOCK_PID" 2>/dev/null
-        local holder="$(cat "$RC_LOCK.owner" 2>/dev/null)"
-        rc_fail "Another release check is running on this Mac (${holder#* }, process ${holder%% *}); one at a time"
+        local holder="$(cat "$RC_LOCK.owner" 2>/dev/null)" kind="release check"
+        # a UI test holds the same lock through test-lock.sh
+        [[ -z "$holder" ]] && holder="$(cat "$RC_LOCK.test-owner" 2>/dev/null)" && kind="UI test"
+        rc_fail "Another $kind is running on this Mac (${holder#* }, process ${holder%% *}); one at a time"
     fi
     RC_LOCKED=1
     print -r -- "$$ $APP_NAME" > "$RC_LOCK.owner"

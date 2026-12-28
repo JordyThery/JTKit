@@ -300,6 +300,36 @@ struct ReleaseCheckScriptTests {
         #expect(third.output.contains("TOOK-THE-LOCK"), "\(third.output)")
     }
 
+    @Test("A UI test under test-lock.sh keeps a release check and other UI tests out, and passes on its result")
+    func uiTestsShareTheLock() throws {
+        let home = try Self.makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let script = Self.template.deletingLastPathComponent().appending(path: "test-lock.sh").path
+        func lock(_ arguments: [String]) throws -> (status: Int32, output: String) {
+            try ReleaseCheckTemplateTests.run("/bin/zsh", [script] + arguments, environment: [
+                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": home.path, "JTKIT_TEST_LOCK_WAIT": "0",
+            ])
+        }
+        let first = Process()
+        first.executableURL = URL(filePath: "/bin/zsh")
+        first.arguments = [script, "First UI test", "/bin/sleep", "5"]
+        first.environment = ["PATH": "/usr/bin:/bin", "HOME": home.path]
+        try first.run()
+        let deadline = Date().addingTimeInterval(4)
+        while try lock(["--status"]).status == 0, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+
+        let second = try lock(["Second", "/bin/echo", "RAN"])
+        #expect(second.status == 75 && !second.output.contains("RAN"), "\(second.output)")
+        let check = try Self.zsh("rc_lock && print TOOK-THE-LOCK", home: home)
+        #expect(check.output.contains("Another UI test is running on this Mac (First UI test"), "\(check.output)")
+        #expect(!check.output.contains("TOOK-THE-LOCK"))
+
+        first.waitUntilExit()
+        let nested = try lock(["Outer", "/bin/zsh", script, "Inner", "/bin/sh", "-c", "echo RAN; exit 7"])
+        #expect(nested.status == 7 && nested.output.contains("RAN"), "\(nested.output)")
+        #expect(try lock(["--status"]).status == 0)
+    }
+
     @Test("Review B #1: a check killed with kill -9 leaves no owner file behind")
     func killedCheckLeavesNoOwner() throws {
         let home = try Self.makeHome()
