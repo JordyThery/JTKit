@@ -365,9 +365,11 @@ extension SoftwareUpdateRules {
             if let state = status?.installState, state.isBusy, pendingIsNewer, let updated, !offline {
                 let pendingVersion = status?.pendingVersion?.osVersion ?? "?"
                 // past the deadline that counts (the rule’s, for a stale report), as the row says
-                // this Blueprint's earlier step, left past its own deadline: said as it is, and not
+                // an earlier step or another older version, left past its own deadline: said as it is, and not
                 // as stuck after the deadline (only the Blueprint's current deadline counts)
-                let lateStep = row?.earlierStepLapsed == true && row?.earlierStepVersion == status?.pendingVersion?.osVersion
+                let lateVersion = row?.earlierStepLapsed == true ? row?.earlierStepVersion
+                    : row?.olderPending.flatMap { $0.lapsed ? $0.version : nil }
+                let lateStep = lateVersion != nil && lateVersion == status?.pendingVersion?.osVersion
                 if state == .prepared && lateStep && row?.pastDeadline != true {
                     add("Update downloaded", "\(osName) \(pendingVersion) is downloaded but wasn’t installed by its own deadline; "
                         + "only the Blueprint’s current deadline counts, and it hasn’t passed")
@@ -403,6 +405,19 @@ extension SoftwareUpdateRules {
                 } else {
                     add("Earlier step of this Blueprint",
                         "\(osName) \(step) was sent before Apple posted \(target); the device installs \(step) first, then \(target)\(due)")
+                }
+            }
+            // an older version pending from a declaration that isn't known: never said to be this Blueprint's
+            if let older = row?.olderPending, let target = row?.targetVersion {
+                let due = DeadlineZones.text(local: row?.deadlineLocal, reported: row?.deadlineDate).map { ", due \($0)" } ?? ""
+                let olderDue = DeadlineZones.text(local: older.deadlineLocal, reported: older.deadline)
+                let source = "Jamf doesn’t report which declaration sent it. The Blueprint asks for \(target)\(due)"
+                if older.lapsed {
+                    add("Older version past its deadline",
+                        "\(osName) \(older.version) is pending and wasn’t installed by its deadline\(olderDue.map { " (\($0))" } ?? ""); \(source)")
+                } else {
+                    add("Older version pending",
+                        "\(osName) \(older.version) is pending\(olderDue.map { ", due \($0)" } ?? ""); \(source)")
                 }
             }
             // the target pending with the deadline of this Blueprint's earlier step

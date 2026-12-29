@@ -524,11 +524,14 @@ struct PostingDeadlineTests {
         #expect(device.pastDeadline == true)
     }
 
-    @Test("A pending version other than the rule’s keeps its reported deadline: this Blueprint’s change says nothing about it")
+    @Test("A pending version newer than the rule’s keeps its reported deadline: this Blueprint’s change says nothing about it")
     func otherDeclarationKeepsItsDeadline() {
-        let target = Self.sent(Self.pending(updated: "2026-11-03T07:11:00", version: "27.1"), changed: Sample.date("2026-11-06T09:00:00"))
-        #expect(target.version == "27.1" && target.differsFromRule)
+        let target = Self.sent(Self.pending(updated: "2026-11-03T07:11:00", version: "27.9"), changed: Sample.date("2026-11-06T09:00:00"))
+        #expect(target.version == "27.9" && target.differsFromRule)
         #expect(target.staleReason == nil && target.deadlineSource == .reported && target.deadlineDate == Sample.date("2026-11-09T22:59:06"))
+        // an older one isn't the target (2.3.1)
+        let older = Self.sent(Self.pending(updated: "2026-11-03T07:11:00", version: "27.1"), changed: Sample.date("2026-11-06T09:00:00"))
+        #expect(older.version == "27.2" && !older.fromDevice && older.olderPending?.version == "27.1")
     }
 
     @Test("A stale deadline on the rule’s own deadline day isn’t pointed out")

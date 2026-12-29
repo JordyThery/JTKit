@@ -69,15 +69,17 @@ struct EarlierStepWindowTests {
                                      target: target, now: "2026-11-10T12:00:00")
         #expect(device.category == .otherUpdate)
         #expect(device.diagnosis == "Downloading 27.2 first (an earlier step of this Blueprint)")
-        // 0.3.2: on a Mac, without a deadline the Blueprint's devices reported for 27.2, another pending version
+        // 0.3.2: on a Mac, without a deadline the Blueprint's devices reported for 27.2, an older pending version (2.3.1: never the target)
         let unconfirmed = Self.target(Self.status(deadline: "2026-11-19 22:59:00 +0000"))
-        #expect(unconfirmed.version == "27.2" && unconfirmed.fromDevice && unconfirmed.earlierStepVersion == nil)
+        #expect(unconfirmed.version == "27.2.1" && !unconfirmed.fromDevice && unconfirmed.earlierStepVersion == nil)
+        #expect(unconfirmed.olderPending == OlderPending(version: "27.2", deadline: Sample.date("2026-11-19T22:59:00")))
     }
 
     @Test("A Mac: an earlier step only by a deadline the Blueprint’s devices reported for it, to the minute; minutes, the window or awaiting sync aren’t enough")
     func macMinutesAndAwaitingSync() {
         let odd = Self.status(deadline: "2026-11-19 10:17:00 +0000")
-        #expect(Self.target(odd, catalog: Self.windowCatalog).version == "27.2" && Self.target(odd, catalog: Self.windowCatalog).fromDevice)
+        let oddTarget = Self.target(odd, catalog: Self.windowCatalog)
+        #expect(oddTarget.version == "27.2.1" && oddTarget.earlierStepVersion == nil && oddTarget.olderPending?.version == "27.2")
         // the same minutes at another hour: no longer taken as the step (0.3.2)
         let otherHour = Self.status(deadline: "2026-11-19 09:59:00 +0000")
         #expect(Self.target(otherHour, catalog: Self.windowCatalog).earlierStepVersion == nil)

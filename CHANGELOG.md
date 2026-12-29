@@ -1,13 +1,24 @@
 # Changelog
 
-## Unreleased
-
-### Added
-- **`Scripts/test-lock.sh`:** runs a UI test under a lock shared by all apps on a Mac, and waits while another holds it. A Mac app’s UI test takes the release check’s lock, so one of those runs at a time. With `--simulator <app>`, UI tests of iOS apps run side by side: one run per app, two at once. A stopped run keeps the lock until everything it started has ended, and `--held` tells a script whether it runs under the lock.
-- **`Scripts/sign-and-notarize.sh`:** archives an app from its own project, exports it with Developer ID, notarizes, staples and checks it, and makes the zip.
+## 2.3.1 (2026-12-29)
 
 ### Changed
+- **Software update rules: a pending version older than the rule’s target is never the target.** For a Blueprint that
+  follows Apple’s releases, `TargetRules.fromDevice` keeps the rule’s version and deadline also when the older version
+  isn’t recognized as the Blueprint’s earlier step (on a Mac: when no other device reported the same deadline). Before,
+  such a device was measured against the older version and its deadline. The older version is in the new `olderPending`,
+  with the deadline the device reports. It isn’t said to be the Blueprint’s own, and the device never counts as past its
+  deadline. Recognized earlier steps, newer pending versions and a Blueprint that names a version are unchanged.
+- Inspect has the findings “Older version pending” and “Older version past its deadline” for such a version.
+- The failure reason “Update failed due to low space.” reads “Update failed: the device has too little free space”, or
+  “Downloaded, install blocked by too little free space on the device” for a downloaded update.
 - A release check that can’t start because a UI test holds the lock names that test.
+
+### Added
+- `SoftwareUpdateRules.OlderPending`, `DeviceTarget.olderPending` and `DeviceStatus.olderPending` (optional; a saved
+  history without it still reads).
+- **`Scripts/test-lock.sh`:** runs a UI test under a lock shared by all apps on a Mac, and waits while another holds it. A Mac app’s UI test takes the release check’s lock, so one of those runs at a time. With `--simulator <app>`, UI tests of iOS apps run side by side: one run per app, two at once. A stopped run keeps the lock until everything it started has ended, and `--held` tells a script whether it runs under the lock.
+- **`Scripts/sign-and-notarize.sh`:** archives an app from its own project, exports it with Developer ID, notarizes, staples and checks it, and makes the zip.
 
 ## 2.3.0 (2026-12-28)
 
