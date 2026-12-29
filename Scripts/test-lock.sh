@@ -21,11 +21,14 @@
 # The command takes this script’s place and holds the lock itself, as an open
 # file that everything it starts inherits. So a run that is stopped, also with
 # kill -9, keeps the lock for as long as any part of it still runs, and there’s
-# never a stale lock to remove.
+# never a stale lock to remove. The other side of that: a helper that outlives
+# its run keeps the lock too, until it ends.
 #
 # A script that takes the lock itself starts with this (with --simulator <app>
 # on both lines for an iOS app). --held looks at the lock, not only at a
-# variable; any other answer than 0 or 1 stops the script:
+# variable; any other answer than 0 or 1 stops the script. Start it straight from
+# a shell: a launcher that closes open files (Python, sudo, env -i) loses the
+# lock, and a script inside then waits for its own run.
 #
 #   if [ -x "$TEST_LOCK" ]; then
 #       "$TEST_LOCK" --held && held=0 || held=$?
@@ -141,8 +144,10 @@ esac
 if is_held "$LOCK"; then shift; exec "$@"; fi
 
 mkdir -p "$STATE" && chmod 700 "$STATE" || exit 73
-limit="${JTKIT_TEST_LOCK_WAIT:-14400}" SECONDS=0 told=0
+limit="${JTKIT_TEST_LOCK_WAIT:-14400}" SECONDS=0 tries=0 told=0
 until take_all; do
+    # Once more before giving up: --status in another session takes the lock for a moment.
+    (( tries++ )) || { sleep 0.5; continue }
     if (( SECONDS >= limit )); then
         print -u2 -r -- "The test lock is ${${told:#0}:+still }taken by $BLOCKED."
         exit 75
