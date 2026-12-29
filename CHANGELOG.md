@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- **`Scripts/test-lock.sh`:** runs a UI test while holding the release check’s lock, so one UI test or release check runs at a time on a Mac. It waits while another holds it.
+- **`Scripts/test-lock.sh`:** runs a UI test under a lock shared by all apps on a Mac, and waits while another holds it. A Mac app’s UI test takes the release check’s lock, so one of those runs at a time. With `--simulator <app>`, UI tests of iOS apps run side by side: one run per app, two at once. A stopped run keeps the lock until everything it started has ended, and `--held` tells a script whether it runs under the lock.
 - **`Scripts/sign-and-notarize.sh`:** archives an app from its own project, exports it with Developer ID, notarizes, staples and checks it, and makes the zip.
 
 ### Changed

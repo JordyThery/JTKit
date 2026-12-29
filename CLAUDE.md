@@ -52,9 +52,12 @@ Only change an app when Jordy asks for that app.
 
 ## Testing
 
-**UI tests and release checks run when they’re needed, without asking Jordy** (decided by Jordy on 2026-12-28, on the Mac mini that is Claude’s own work machine). Only one runs at a time on this Mac, across all apps and sessions, through one shared lock:
-- A release check that loads `release-check-lib.sh` takes the lock itself and stops when it’s taken: try again when `Scripts/test-lock.sh --status` says it’s free.
-- Every other UI test runs under `Scripts/test-lock.sh "<app> UI test" <command>`, which waits its turn: the apps’ own UI test and screenshot scripts do this themselves, a bare `xcodebuild test` of a UI test goes behind it. Never start a UI test through the Xcode MCP, which can’t take the lock. Unit tests don’t need it.
+**UI tests and release checks run when they’re needed, without asking Jordy** (decided by Jordy on 2026-12-28, on the Mac mini that is Claude’s own work machine). One shared lock, `Scripts/test-lock.sh`, keeps them out of each other’s way across all apps and sessions (changed by Jordy on 2026-12-29):
+- **Mac apps:** one UI test or release check at a time, because they use the screen.
+- **iOS apps** (Muster, Wissel): their UI tests may run at the same time, each app on its own simulators, one run per app and at most two simulator runs at once. They don’t use the screen, so they don’t wait for a Mac app’s test.
+- A release check that loads `release-check-lib.sh` takes the lock itself and stops when it’s taken: try again when `Scripts/test-lock.sh --status` says “Mac apps: free”.
+- Every other UI test of a Mac app runs under `Scripts/test-lock.sh "<app> UI test" <command>`, one of an iOS app under `Scripts/test-lock.sh --simulator <app> "<app> UI test" <command>`, always with the same app name. Both wait their turn: the apps’ own UI test and screenshot scripts do this themselves, a bare `xcodebuild test` of a UI test goes behind it. Never start a UI test through the Xcode MCP, which can’t take the lock. Unit tests don’t need it.
+- A run that is stopped keeps the lock until everything it started has ended; `--status` then names the process that’s left. Never remove a lock file. A script that takes the lock itself starts with the lines in the header of `test-lock.sh`: they ask `--held`, never a variable.
 
 Never run the full UI test suites or the `run-*-ui-tests.sh` scripts of Jamf Deployer and AppSettings2Blueprint: they take too long and don’t test the right things (decided by Jordy on 2026-10-25). Pick the single UI tests that fit the change. "Run its tests" in a prompt or in `ROADMAP.md` means the unit tests.
 

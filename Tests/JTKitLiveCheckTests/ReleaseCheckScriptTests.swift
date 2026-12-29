@@ -300,34 +300,182 @@ struct ReleaseCheckScriptTests {
         #expect(third.output.contains("TOOK-THE-LOCK"), "\(third.output)")
     }
 
-    @Test("A UI test under test-lock.sh keeps a release check and other UI tests out, and passes on its result")
+    // MARK: test-lock.sh
+
+    private static let testLock = template.deletingLastPathComponent().appending(path: "test-lock.sh").path
+
+    private static func lockEnvironment(_ home: URL) -> [String: String] {
+        ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": home.path, "JTKIT_TEST_LOCK_WAIT": "0"]
+    }
+
+    /// Runs test-lock.sh to its end, without waiting for a taken lock.
+    private static func lock(_ arguments: [String], home: URL, adding extra: [String: String] = [:]) throws -> (status: Int32, output: String) {
+        try ReleaseCheckTemplateTests.run("/bin/zsh", [testLock] + arguments,
+                                          environment: lockEnvironment(home).merging(extra) { $1 })
+    }
+
+    /// Starts a run that goes on by itself, and returns once its command runs: the command makes `started`.
+    private static func startRun(_ arguments: [String], script: String, home: URL) throws -> Process {
+        let started = home.appending(path: "started-\(UUID().uuidString)")
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/zsh")
+        process.arguments = [testLock] + arguments + ["/bin/sh", "-c", ": > \"$0\"; \(script)", started.path]
+        process.environment = lockEnvironment(home)
+        try process.run()
+        #expect(waitUntil { FileManager.default.fileExists(atPath: started.path) }, "\(arguments) didn’t start")
+        return process
+    }
+
+    private static func waitUntil(seconds: Double = 15, _ condition: () throws -> Bool) rethrows -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if try condition() { return true }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return false
+    }
+
+    @Test("A Mac app’s UI test keeps a release check and other Mac tests out, and passes on its result")
     func uiTestsShareTheLock() throws {
         let home = try Self.makeHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        let script = Self.template.deletingLastPathComponent().appending(path: "test-lock.sh").path
-        func lock(_ arguments: [String]) throws -> (status: Int32, output: String) {
-            try ReleaseCheckTemplateTests.run("/bin/zsh", [script] + arguments, environment: [
-                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": home.path, "JTKIT_TEST_LOCK_WAIT": "0",
-            ])
-        }
-        let first = Process()
-        first.executableURL = URL(filePath: "/bin/zsh")
-        first.arguments = [script, "First UI test", "/bin/sleep", "5"]
-        first.environment = ["PATH": "/usr/bin:/bin", "HOME": home.path]
-        try first.run()
-        let deadline = Date().addingTimeInterval(4)
-        while try lock(["--status"]).status == 0, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        let first = try Self.startRun(["First UI test"], script: "exec sleep 60", home: home)
+        defer { first.terminate() }
 
-        let second = try lock(["Second", "/bin/echo", "RAN"])
+        #expect(try Self.lock(["--status"], home: home).status == 1)
+        let second = try Self.lock(["Second", "/bin/echo", "RAN"], home: home)
         #expect(second.status == 75 && !second.output.contains("RAN"), "\(second.output)")
+        #expect(second.output.contains("First UI test"), "\(second.output)")
         let check = try Self.zsh("rc_lock && print TOOK-THE-LOCK", home: home)
         #expect(check.output.contains("Another UI test is running on this Mac (First UI test"), "\(check.output)")
         #expect(!check.output.contains("TOOK-THE-LOCK"))
 
+        first.terminate()
         first.waitUntilExit()
-        let nested = try lock(["Outer", "/bin/zsh", script, "Inner", "/bin/sh", "-c", "echo RAN; exit 7"])
+        let nested = try Self.lock(["Outer", "/bin/zsh", Self.testLock, "Inner", "/bin/sh", "-c", "echo RAN; exit 7"], home: home)
         #expect(nested.status == 7 && nested.output.contains("RAN"), "\(nested.output)")
-        #expect(try lock(["--status"]).status == 0)
+        #expect(try Self.lock(["--status"], home: home).status == 0)
+        // A release check removes the lock file when it ends; the next test takes a new one.
+        #expect(try Self.zsh("rc_lock && print TOOK-THE-LOCK; rc_unlock", home: home).output.contains("TOOK-THE-LOCK"))
+        #expect(try Self.waitUntil { try Self.lock(["After", "/usr/bin/true"], home: home).status == 0 })
+    }
+
+    @Test("A release check keeps a Mac app’s UI test out, not a simulator run")
+    func releaseCheckKeepsMacTestsOut() throws {
+        let home = try Self.makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let check = Process()
+        check.executableURL = URL(filePath: "/bin/zsh")
+        check.arguments = ["-c", """
+            APP_NAME="First App"; source "\(Self.template.path)"; rc_log() { print -r -- "$*" }
+            rc_lock && exec sleep 60
+            """]
+        check.environment = ["PATH": "/usr/bin:/bin", "HOME": home.path]
+        try check.run()
+        defer { check.terminate() }
+        let owner = Self.base(home).appending(path: "state/release-check.lock.owner")
+        #expect(Self.waitUntil { FileManager.default.fileExists(atPath: owner.path) })
+
+        let mac = try Self.lock(["Mac", "/bin/echo", "RAN"], home: home)
+        #expect(mac.status == 75 && mac.output.contains("First App"), "\(mac.output)")
+        let simulator = try Self.lock(["--simulator", "Muster", "Muster UI test", "/bin/echo", "RAN"], home: home)
+        #expect(simulator.status == 0 && simulator.output.contains("RAN"), "\(simulator.output)")
+    }
+
+    @Test("A stopped run keeps the lock while a part of it still runs", arguments: [SIGTERM, SIGINT, SIGHUP, SIGKILL])
+    func stoppedRunKeepsTheLock(signal: Int32) throws {
+        let home = try Self.makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        // The script is stopped; the test it started, like xcodebuild, isn’t.
+        let pidFile = home.appending(path: "test-pid")
+        let run = try Self.startRun(["Stopped"], script: "sleep 60 & echo $! > '\(pidFile.path)'; wait", home: home)
+        func testPID() -> pid_t? {
+            (try? String(contentsOf: pidFile, encoding: .utf8)).flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+        #expect(Self.waitUntil { testPID() != nil })
+        let test = try #require(testPID())
+        defer { kill(test, SIGKILL) }
+        kill(run.processIdentifier, signal)
+        run.waitUntilExit()
+
+        #expect(kill(test, 0) == 0, "the test should still run")
+        let status = try Self.lock(["--status"], home: home)
+        #expect(status.status == 1 && status.output.contains("stopped run (process \(test)"), "\(status.output)")
+        #expect(try Self.lock(["Next", "/bin/echo", "RAN"], home: home).status == 75)
+
+        kill(test, SIGKILL)
+        #expect(try Self.waitUntil { try Self.lock(["--status"], home: home).status == 0 })
+    }
+
+    @Test("Simulator runs of two apps go side by side: one run per app, two at once, and beside a Mac app’s test")
+    func simulatorRunsGoSideBySide() throws {
+        let home = try Self.makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let muster = try Self.startRun(["--simulator", "Muster", "Muster UI test"], script: "exec sleep 60", home: home)
+        defer { muster.terminate() }
+        let again = try Self.lock(["--simulator", "muster", "Muster again", "/bin/echo", "RAN"], home: home)
+        #expect(again.status == 75 && again.output.contains("Muster UI test"), "\(again.output)")
+        #expect(try Self.lock(["--simulator", "Muster", "--status"], home: home).status == 1)
+        #expect(try Self.lock(["--simulator", "Wissel", "--status"], home: home).status == 0)
+
+        let wissel = try Self.startRun(["--simulator", "Wissel", "Wissel UI test"], script: "exec sleep 60", home: home)
+        defer { wissel.terminate() }
+        let third = try Self.lock(["--simulator", "Third", "Third UI test", "/bin/echo", "RAN"], home: home)
+        #expect(third.status == 75 && third.output.contains("Muster UI test") && third.output.contains("Wissel UI test"), "\(third.output)")
+        #expect(try Self.lock(["--simulator", "Third", "--status"], home: home).status == 1)
+        #expect(try Self.lock(["--status"], home: home).status == 0)
+        #expect(try Self.lock(["Mac UI test", "/bin/echo", "RAN"], home: home).output.contains("RAN"))
+
+        // The third waits its turn and starts once one of the two ends.
+        let waiting = Process()
+        waiting.executableURL = URL(filePath: "/bin/zsh")
+        waiting.arguments = [Self.testLock, "--simulator", "Third", "Third UI test", "/usr/bin/true"]
+        waiting.environment = Self.lockEnvironment(home).merging(["JTKIT_TEST_LOCK_WAIT": "30"]) { $1 }
+        try waiting.run()
+        Thread.sleep(forTimeInterval: 1)
+        #expect(waiting.isRunning)
+        muster.terminate()
+        waiting.waitUntilExit()
+        #expect(waiting.terminationStatus == 0)
+    }
+
+    @Test("--held is true inside the lock only, whatever the variables say")
+    func heldLooksAtTheLock() throws {
+        let home = try Self.makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let held = "/bin/zsh '\(Self.testLock)' --held; echo held=$?; /bin/zsh '\(Self.testLock)' --simulator Muster --held; echo muster=$?"
+        #expect(try Self.lock(["Mac", "/bin/sh", "-c", held], home: home).output == "held=0\nmuster=1\n")
+        #expect(try Self.lock(["--simulator", "Muster", "M", "/bin/bash", "-c", held], home: home).output == "held=1\nmuster=0\n")
+        // Variables left by a run that ended, with the lock free and with it taken by another.
+        let left = ["JTKIT_TEST_LOCK_HELD": "\(getpid())", "JTKIT_TEST_LOCK_FDS": " release-check.lock:11 release-check.lock:0"]
+        #expect(try Self.lock(["--held"], home: home, adding: left).status == 1)
+        let other = try Self.startRun(["Other"], script: "exec sleep 60", home: home)
+        defer { other.terminate() }
+        #expect(try Self.lock(["--held"], home: home, adding: left).status == 1)
+        #expect(try Self.lock(["Late", "/bin/echo", "RAN"], home: home, adding: left).status == 75)
+    }
+
+    @Test("The lines an app’s script starts with take the lock, run once, and don’t trust a leftover variable", arguments: ["/bin/sh", "/bin/bash", "/bin/zsh"])
+    func appScriptsTakeTheLock(shell: String) throws {
+        let home = try Self.makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        // The lines as the comment in test-lock.sh gives them.
+        let comment = try String(contentsOfFile: Self.testLock, encoding: .utf8).components(separatedBy: "\n")
+        let first = try #require(comment.firstIndex { $0.hasPrefix("#   if [ -x \"$TEST_LOCK\" ]") })
+        let lines = comment[first...(first + 3)].map { String($0.dropFirst(4)) }.joined(separator: "\n")
+        let script = home.appending(path: "ui-tests.sh")
+        try "#!\(shell)\nset -eu\nTEST_LOCK=\"\(Self.testLock)\"\n\(lines)\necho \"RAN $1\"\nexit 3\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        func run() throws -> (status: Int32, output: String) {
+            try ReleaseCheckTemplateTests.run(script.path, ["an argument"],
+                                              environment: Self.lockEnvironment(home).merging(["JTKIT_TEST_LOCK_HELD": "1"]) { $1 })
+        }
+        let free = try run()
+        #expect(free.status == 3 && free.output == "RAN an argument\n", "\(free.output)")
+        let other = try Self.startRun(["Other"], script: "exec sleep 60", home: home)
+        defer { other.terminate() }
+        let taken = try run()
+        #expect(taken.status == 75 && !taken.output.contains("RAN"), "\(taken.output)")
     }
 
     @Test("Review B #1: a check killed with kill -9 leaves no owner file behind")

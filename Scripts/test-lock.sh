@@ -1,78 +1,163 @@
 #!/bin/zsh
-# One UI test or release check at a time on this Mac, across all apps and
-# sessions. Runs a command while holding the lock that release checks take
-# themselves (rc_lock in release-check-lib.sh), and waits while another holds it.
+# Keeps UI tests and release checks on this Mac out of each other’s way, across
+# all apps and sessions. Runs a command while holding a lock, and waits while
+# another run holds it. There are two kinds:
+#
+# - A Mac app’s UI test uses the screen, so one runs at a time. It takes the
+#   lock that release checks take themselves (rc_lock in release-check-lib.sh).
+# - An iOS app’s UI test runs on the app’s own simulators (--simulator <app>):
+#   one run per app, and at most two simulator runs at once. It doesn’t use the
+#   screen, so it doesn’t wait for a Mac app’s test, or the other way around.
 #
 #   Scripts/test-lock.sh "<who>" <command> [arguments…]
 #   Scripts/test-lock.sh "Checkpoint UI test" xcodebuild test … -only-testing:…
-#   Scripts/test-lock.sh --status      who holds the lock (exit status 0: free, 1: taken)
+#   Scripts/test-lock.sh --simulator Muster "Muster UI test" xcodebuild test …
+#   Scripts/test-lock.sh [--simulator <app>] --status   who is running; exit status 0: this kind can start, 1: it can’t
+#   Scripts/test-lock.sh [--simulator <app>] --held     exit status 0: the caller runs under this lock, 1: it doesn’t
 #
-# Answers with the command’s own exit status (1 for a command’s 75), or 75
-# when the lock didn’t come free in time: JTKIT_TEST_LOCK_WAIT seconds,
-# 4 hours unless set; 0 doesn’t wait.
+# Answers with the command’s own exit status, or 75 when the lock didn’t come
+# free in time: JTKIT_TEST_LOCK_WAIT seconds, 4 hours unless set; 0 doesn’t wait.
 #
-# A script under the lock may start another that takes it too: the inner one
-# sees JTKIT_TEST_LOCK_HELD and runs at once. An app’s release-check.sh that
-# loads release-check-lib.sh doesn’t belong in here: it takes the lock itself,
-# and stops when it’s taken.
+# The command takes this script’s place and holds the lock itself, as an open
+# file that everything it starts inherits. So a run that is stopped, also with
+# kill -9, keeps the lock for as long as any part of it still runs, and there’s
+# never a stale lock to remove.
 #
-# The holder’s process ID and name are in release-check.lock.test-owner, not in
-# .owner: that file tells the live gateway and the app under the live-check
-# switch that a release check is running, which a UI test isn’t. The file is
-# emptied afterwards; one left by a stopped run names a process that’s gone,
-# which counts as no holder.
+# A script that takes the lock itself starts with this (with --simulator <app>
+# on both lines for an iOS app). --held looks at the lock, not only at a
+# variable; any other answer than 0 or 1 stops the script:
+#
+#   if [ -x "$TEST_LOCK" ]; then
+#       "$TEST_LOCK" --held && held=0 || held=$?
+#       case $held in 0) ;; 1) exec "$TEST_LOCK" "<who>" "$0" "$@" ;; *) exit "$held" ;; esac
+#   fi
+#
+# An app’s release-check.sh that loads release-check-lib.sh doesn’t belong in
+# here: it takes the lock itself, and stops when it’s taken.
+#
+# The holder’s process ID and name are in <lock>.test-owner, not in .owner: that
+# file tells the live gateway and the app under the live-check switch that a
+# release check is running, which a UI test isn’t. One left by an earlier run
+# names a process that’s gone, which counts as no holder.
 
+zmodload -F zsh/stat b:zstat || exit 70
 STATE="$HOME/Library/Application Support/JTKit Release Check/state"
-LOCK="$STATE/release-check.lock"
-OWNER="$LOCK.test-owner"
+SCREEN="release-check.lock"
+SLOTS=(simulator-1.lock simulator-2.lock)   # one for each simulator run at once
+
+usage() {
+    print -u2 -r -- "Usage: $ZSH_ARGZERO [--simulator <app>] \"<who>\" <command> [arguments…]   or   $ZSH_ARGZERO [--simulator <app>] --status | --held"
+    exit 2
+}
+
+# Whether file descriptor $2 is open on the lock file $1 as it is now: a release
+# check removes the file when it ends, and a lock on a removed file is worth nothing.
+is_open_on() {
+    local -a path_id fd_id
+    zstat -A path_id +inode "$STATE/$1" 2>/dev/null && zstat -f "$2" -A fd_id +inode 2>/dev/null \
+        && [[ "$path_id" == "$fd_id" ]]
+}
+
+# Takes the lock file $1 if it’s free and leaves it open, in $REPLY.
+take() {
+    local fd
+    while exec {fd}>>"$STATE/$1"; do
+        /usr/bin/lockf -s -t 0 "$fd" || { exec {fd}>&-; return 1 }
+        is_open_on "$1" "$fd" && { REPLY=$fd; return 0 }
+        exec {fd}>&-
+    done
+    exit 73
+}
+
+# Whether the lock file $1 is free; doesn’t keep it.
+is_free() {
+    [[ -e "$STATE/$1" ]] || return 0
+    /usr/bin/lockf -k -s -t 0 "$STATE/$1" /usr/bin/true || return 1
+}
+
+# Whether this process inherited the lock $1 from the run it belongs to.
+is_held() {
+    local entry fd
+    for entry in ${=JTKIT_TEST_LOCK_FDS}; do
+        fd="${entry##*:}"
+        [[ "${entry%:*}" == "$1" && "$fd" == <-> ]] && is_open_on "$1" "$fd" \
+            && /usr/bin/lockf -s -t 0 "$fd" 2>/dev/null && return 0
+    done
+    return 1
+}
 
 holder() {
-    local file line
-    for file in "$LOCK.owner" "$OWNER"; do
+    local file line pid
+    for file in "$STATE/$1.owner" "$STATE/$1.test-owner"; do
         line="$(cat "$file" 2>/dev/null)"
         [[ -n "$line" ]] && kill -0 "${line%% *}" 2>/dev/null \
             && { print -r -- "${line#* } (process ${line%% *})"; return }
     done
+    # Its first process is gone, but something it started still runs.
+    pid="$(/usr/sbin/lsof -t -- "$STATE/$1" 2>/dev/null | head -1)"
+    [[ -n "$pid" ]] && { print -r -- "what’s left of a stopped run (process $pid, $(ps -o comm= -p "$pid"))"; return }
     print -r -- "another test"
 }
 
-case "$1" in
-    --status)
-        [[ -e "$LOCK" ]] || { print "free"; exit 0 }
-        if /usr/bin/lockf -k -s -t 0 "$LOCK" /usr/bin/true; then print "free"; exit 0; fi
-        print -r -- "taken by $(holder)"; exit 1 ;;
-    --locked)
-        # Started by lockf below, which holds the lock until this ends.
-        who="$2"; shift 2
-        print -r -- "$$ $who" > "$OWNER"
-        export JTKIT_TEST_LOCK_HELD=$$
-        "$@"
-        result=$?
-        : > "$OWNER"
-        (( result == 75 )) && result=1
-        exit $result ;;
-esac
-if (( $# < 2 )); then
-    print -u2 "Usage: $0 \"<who>\" <command> [arguments…]   or   $0 --status"
-    exit 2
-fi
+status() {
+    local slot running=()
+    if is_free "$SCREEN"; then print "Mac apps: free"; else print -r -- "Mac apps: taken by $(holder "$SCREEN")"; fi
+    for slot in $SLOTS; do is_free "$slot" || running+=("$(holder "$slot")"); done
+    print -r -- "Simulators: $#running of $#SLOTS runs${running:+: ${(j:, :)running}}"
+    [[ -n "$APP" ]] || { is_free "$SCREEN"; return }
+    is_free "$LOCK" || { print -r -- "$APP: taken by $(holder "$LOCK")"; return 1 }
+    (( $#running < $#SLOTS ))
+}
 
-# Inside a command that already holds the lock.
-if [[ -n "$JTKIT_TEST_LOCK_HELD" && "$(cat "$OWNER" 2>/dev/null)" == "$JTKIT_TEST_LOCK_HELD "* ]] \
-    && kill -0 "$JTKIT_TEST_LOCK_HELD" 2>/dev/null; then
-    shift
-    exec "$@"
+# Takes every lock this run needs that it doesn’t have yet; $BLOCKED says what is in the way.
+typeset -A HAVE
+take_all() {
+    local slot
+    if [[ -z "${HAVE[$LOCK]}" ]]; then
+        take "$LOCK" || { BLOCKED="$(holder "$LOCK")"; return 1 }
+        HAVE[$LOCK]=$REPLY
+    fi
+    [[ -n "$APP" ]] || return 0
+    for slot in $SLOTS; do take "$slot" && { HAVE[$slot]=$REPLY; return 0 }; done
+    BLOCKED="$(holder $SLOTS[1]) and $(holder $SLOTS[2])"
+    return 1
+}
+
+APP="" LOCK="$SCREEN"
+if [[ "$1" == --simulator ]]; then
+    APP="$2"
+    [[ "$APP" == [[:alnum:]]* ]] || usage
+    LOCK="simulator-app-${${(L)APP}//[^a-z0-9]/-}.lock"
+    shift 2
 fi
+case "$1" in
+    --status) (( $# == 1 )) || usage; status; exit ;;
+    --held) (( $# == 1 )) || usage; is_held "$LOCK"; exit ;;
+    -*) usage ;;
+esac
+(( $# >= 2 )) || usage
+
+# Inside a run that already holds the lock.
+if is_held "$LOCK"; then shift; exec "$@"; fi
 
 mkdir -p "$STATE" && chmod 700 "$STATE" || exit 73
-SELF="${0:A}"
-/usr/bin/lockf -s -t 0 "$LOCK" "$SELF" --locked "$@"
-result=$?
-(( result == 75 )) || exit $result
-limit="${JTKIT_TEST_LOCK_WAIT:-14400}"
-(( limit > 0 )) || { print -u2 -r -- "The test lock is taken by $(holder)."; exit 75 }
-print -u2 -r -- "Waiting for the test lock, taken by $(holder)."
-/usr/bin/lockf -s -t "$limit" "$LOCK" "$SELF" --locked "$@"
-result=$?
-(( result == 75 )) && print -u2 -r -- "The test lock is still taken by $(holder); stopped waiting."
-exit $result
+limit="${JTKIT_TEST_LOCK_WAIT:-14400}" SECONDS=0 told=0
+until take_all; do
+    if (( SECONDS >= limit )); then
+        print -u2 -r -- "The test lock is ${${told:#0}:+still }taken by $BLOCKED."
+        exit 75
+    fi
+    (( told )) || print -u2 -r -- "Waiting for the test lock, taken by $BLOCKED."
+    told=1
+    sleep 1
+done
+
+who="$1"; shift
+for lock fd in ${(kv)HAVE}; do
+    print -r -- "$$ $who" > "$STATE/$lock.test-owner"
+    JTKIT_TEST_LOCK_FDS+=" $lock:$fd"
+done
+export JTKIT_TEST_LOCK_FDS
+# Only for scripts from before --held: they look whether this is empty.
+export JTKIT_TEST_LOCK_HELD=$$
+exec "$@"
