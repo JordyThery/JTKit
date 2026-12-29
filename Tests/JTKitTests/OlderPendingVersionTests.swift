@@ -175,3 +175,50 @@ struct OlderPendingVersionTests {
         #expect(prepared.diagnosis == "Downloaded, install blocked by too little free space on the device" && prepared.needsAttention)
     }
 }
+
+/// Jamf keeps a time per status item: a Mac that reschedules a missed install
+/// rewrites its deadline and leaves its version as it was (2.3.1). Made-up devices.
+@Suite("2.3.1: when a pending version’s deadline was reported")
+struct PendingDeadlineTimeTests {
+    typealias Memory = DeadlineMemoryTests
+
+    /// 26.7.3 pending since 10 Nov, with `deadline` written at `time`.
+    static func status(deadline: String, at time: String, extra: [JamfPro.StatusItem] = []) -> JamfPro.SoftwareUpdateStatus {
+        let reported = "2026-11-10T08:00:00"
+        return JamfPro.SoftwareUpdateStatus(items: [
+            JamfPro.StatusItem(key: "device.operating-system.version", value: "26.7.2", lastUpdateTime: reported),
+            JamfPro.StatusItem(key: "softwareupdate.device-id", value: "J314sAP", lastUpdateTime: reported),
+            JamfPro.StatusItem(key: "softwareupdate.install-state", value: "prepared", lastUpdateTime: reported),
+            JamfPro.StatusItem(key: "softwareupdate.install-reason.reason", value: "declaration", lastUpdateTime: reported),
+            PendingVersionTimeTests.item(".os-version", "26.7.3", reported),
+            PendingVersionTimeTests.item(".target-local-date-time", deadline, time),
+        ] + extra)
+    }
+
+    @Test("A time written after the deadline is the next install attempt: the Mac stays past its deadline")
+    func rescheduled() {
+        let status = Self.status(deadline: "2026-11-24 10:17:00 +0000", at: "2026-11-24T06:00:00")
+        let target = Memory.target(status)
+        #expect(target.deadlineLocal == "2026-11-23T23:59:00")
+        #expect(target.nextInstallAttempt == Sample.date("2026-11-24T10:17:00"))
+        let device = Sample.classify(Sample.mac(os: "26.7.2", model: "MacBookPro18,3"), status, target: target, now: "2026-11-24T06:33:00")
+        #expect(device.pastDeadline == true)
+    }
+
+    @Test("A deadline Jamf sent again after the deadline isn’t remembered as reported before it")
+    func postingTime() {
+        let status = Self.status(deadline: Memory.jamfDeadline, at: "2026-11-24T06:00:00")
+        let found = TargetRules.reportedPosting(Memory.rule(), status: status, block: Memory.block, catalog: Memory.catalog,
+                                                platform: .macOS, serverTimeZone: Sample.utc)
+        #expect(found?.reportedAt == Sample.date("2026-11-24T06:00:00"))
+    }
+
+    @Test("Never earlier than the version’s own time, and a stray key doesn’t count")
+    func times() {
+        let stray = PendingVersionTimeTests.item(".softwareupdate.target-local-date-time", "2026-12-28T23:59:00", "2026-12-22T05:40:00")
+        let earlier = Self.status(deadline: Memory.jamfDeadline, at: "2026-11-09T08:00:00", extra: [stray]).pendingVersion
+        #expect(earlier?.updated == "2026-11-10T08:00:00" && earlier?.deadlineUpdated == "2026-11-10T08:00:00")
+        let later = Self.status(deadline: Memory.jamfDeadline, at: "2026-11-12T08:00:00", extra: [stray]).pendingVersion
+        #expect(later?.updated == "2026-11-10T08:00:00" && later?.deadlineUpdated == "2026-11-12T08:00:00")
+    }
+}

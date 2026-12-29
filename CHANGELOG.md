@@ -14,7 +14,13 @@
   “Downloaded, install blocked by too little free space on the device” for a downloaded update.
 - A release check that can’t start because a UI test holds the lock names that test.
 
+### Fixed
+- Software update rules: a Mac that misses its deadline and reports only a new time stays past the deadline, with that
+  time as its next install attempt. Since 2.3.0 the new time could be taken as its deadline, because the report time of
+  the version was used for the deadline too.
+
 ### Added
+- `JamfPro.SoftwareUpdateStatus.PendingVersion.deadlineUpdated`: when the device last reported its deadline.
 - `SoftwareUpdateRules.OlderPending`, `DeviceTarget.olderPending` and `DeviceStatus.olderPending` (optional; a saved
   history without it still reads).
 - **`Scripts/test-lock.sh`:** runs a UI test under a lock shared by all apps on a Mac, and waits while another holds it. A Mac app’s UI test takes the release check’s lock, so one of those runs at a time. With `--simulator <app>`, UI tests of iOS apps run side by side: one run per app, two at once. A stopped run keeps the lock until everything it started has ended, and `--held` tells a script whether it runs under the lock.
