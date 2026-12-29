@@ -188,6 +188,9 @@ extension SoftwareUpdateRules {
         public var userEnrollment: Bool?
         /// The Jamf Pro site the device is in; nil for none, or in a history saved before 1.11.0.
         public var siteName: String?
+        /// A version older than the target, pending from a declaration that isn’t known to be
+        /// this Blueprint’s: shown, not counted (`DeviceTarget`); nil in a history saved before 2.3.1.
+        public var olderPending: OlderPending?
 
         /// The device by kind and number: a Mac and an iPad can share a number.
         public var id: String { "\(isComputer ? "computer" : "mobileDevice")/\(jamfID)" }
@@ -260,6 +263,7 @@ extension SoftwareUpdateRules {
             case neverReported
             case userEnrollment
             case siteName
+            case olderPending
         }
 
         /// The newer of the version the device reports and the one in its
@@ -358,7 +362,8 @@ extension SoftwareUpdateRules {
             ddmEnabled: Bool? = nil,
             neverReported: Bool? = nil,
             userEnrollment: Bool? = nil,
-            siteName: String? = nil
+            siteName: String? = nil,
+            olderPending: OlderPending? = nil
         ) {
             self.jamfID = jamfID
             self.isComputer = isComputer
@@ -427,6 +432,7 @@ extension SoftwareUpdateRules {
             self.neverReported = neverReported
             self.userEnrollment = userEnrollment
             self.siteName = siteName
+            self.olderPending = olderPending
         }
     }
 
@@ -503,9 +509,12 @@ extension SoftwareUpdateRules {
             let errorNow = failedSince ? error : ""
             // the reason as the device wrote it too: a short error can lose the words that tell
             let reasonNow = failedSince ? [status?.failure?.reason ?? "", errorNow].joined(separator: " ") : ""
+            // “Update failed due to low space.”
+            let lowSpace = matches(errorNow, "[Ll]ow (disk )?space")
             let blocker: String
             if matches(reasonNow, "Passcode|Keybag") { blocker = "the passcode (it has to be entered to install)" }
             else if matches(errorNow, "[Bb]attery") { blocker = "low battery (installs when charging)" }
+            else if lowSpace { blocker = "too little free space on the device" }
             else if matches(errorNow, "MediaPlaying") { blocker = "media playing" }
             else if matches(errorNow, "NetworkRequired") { blocker = "no network" }
             else { blocker = "" }
@@ -547,6 +556,7 @@ extension SoftwareUpdateRules {
             case state == .prepared: diagnosis = "Downloaded\(via), installs at the deadline"
             case busy && blocker.hasPrefix("the passcode"): diagnosis = "Downloading\(via); the passcode has to be entered to install"
             case busy: diagnosis = "Downloading\(via)"
+            case lowSpace: diagnosis = "Update failed: the device has too little free space"
             case !blocker.isEmpty: diagnosis = "Install blocked by \(blocker)"
             case isFailed && errorNow.isEmpty: diagnosis = "Update failed (no error details)"
             case matches(reasonNow, "[Cc]ellular") && matches(reasonNow, "[Dd]eclin|[Rr]efus|not allowed"):
@@ -624,6 +634,7 @@ extension SoftwareUpdateRules {
             status.earlierStepDeadline = target.earlierStepDeadline
             status.earlierStepLocal = target.earlierStepLocal
             status.earlierStepLapsed = target.earlierStepLapsed ? true : nil
+            status.olderPending = target.olderPending
             status.carriedStepVersion = target.carriedStepVersion
             status.carriedDeadline = target.carriedDeadline
             status.carriedDeadlineLocal = target.carriedDeadlineLocal
@@ -661,8 +672,9 @@ extension SoftwareUpdateRules {
                     ?? TargetRules.isPastDeadline(target.deadlineLocal, timeZone: input.member.timeZone, now: base.now)
             // downloaded and past the deadline by more than an install takes:
             // it didn't install when it should have; just past it, it installs now
-            if target.earlierStepLapsed, let step = target.earlierStepVersion, status.diagnosis.hasPrefix("Downloaded") {
-                // this Blueprint's earlier step, downloaded and left past its own deadline
+            if let step = target.earlierStepLapsed ? target.earlierStepVersion
+                : target.olderPending.flatMap({ $0.lapsed ? $0.version : nil }), status.diagnosis.hasPrefix("Downloaded") {
+                // this Blueprint's earlier step, or another older version, downloaded and left past its own deadline
                 status.diagnosis = "\(step) downloaded but not installed after its deadline"
             } else if let step = target.carriedStepVersion, status.pastDeadline != true, status.diagnosis.hasPrefix("Downloaded"),
                       status.diagnosis.hasSuffix("installs at the deadline") {

@@ -65,7 +65,7 @@ struct MovedOnStepTests {
         #expect(unlisted.version == "27.2" && unlisted.fromDevice && unlisted.earlierStepVersion == nil)
         // another hour in the device's own zone: not the rule's deadline
         let otherHour = Self.target(Self.status(deadline: "2026-11-16 10:59:02 +0000"))
-        #expect(otherHour.version == "27.2" && otherHour.earlierStepVersion == nil)
+        #expect(otherHour.version == "27.2.1" && otherHour.earlierStepVersion == nil && otherHour.olderPending?.version == "27.2")
         // another major isn't a step
         let otherMajor = Self.target(Self.status(pending: "26.7.3"))
         #expect(otherMajor.earlierStepVersion == nil)

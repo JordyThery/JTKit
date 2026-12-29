@@ -59,6 +59,14 @@ extension JamfPro {
             /// items; a later change of its deadline alone doesn’t count): the
             /// Jamf Pro server’s local time, without a zone.
             public var updated: String?
+            /// When the device last reported its deadline for this version: the
+            /// time of its deadline item, or `updated` when that is later (a new
+            /// version with the same deadline). Nil when neither has a time.
+            public var deadlineUpdated: String? {
+                [updated, deadlineItemTime].compactMap { $0 }.max()
+            }
+            /// The time of the deadline item alone.
+            var deadlineItemTime: String?
 
             public init(osVersion: String? = nil, buildVersion: String? = nil, targetLocalDateTime: String? = nil,
                         updated: String? = nil) {
@@ -226,6 +234,7 @@ extension JamfPro {
             var values: [String: String] = [:]
             var times: [String] = []
             var pendingTimes: [String] = []
+            var deadlineTime: String?
             for item in items {
                 values[item.key] = item.value
                 // when the device reported this version: its version keys (or the one nested item),
@@ -234,6 +243,11 @@ extension JamfPro {
                 if Self.pendingVersionKeys.contains(item.key),
                    let time = item.lastUpdateTime?.trimmingCharacters(in: .whitespaces), !time.isEmpty {
                     pendingTimes.append(time)
+                }
+                // a Mac that reschedules a missed install rewrites only this one
+                if item.key == "softwareupdate.pending-version.target-local-date-time",
+                   let time = item.lastUpdateTime?.trimmingCharacters(in: .whitespaces), !time.isEmpty {
+                    deadlineTime = time
                 }
                 if item.key.hasPrefix("softwareupdate.") || item.key.hasPrefix("device.operating-system."),
                    let time = item.lastUpdateTime?.trimmingCharacters(in: .whitespaces), !time.isEmpty {
@@ -253,7 +267,10 @@ extension JamfPro {
                                          buildVersion: nested("softwareupdate.pending-version", "build-version"),
                                          targetLocalDateTime: nested("softwareupdate.pending-version", "target-local-date-time"))
             var pendingWithTime = pending
-            if pending != PendingVersion() { pendingWithTime.updated = pendingTimes.max() }
+            if pending != PendingVersion() {
+                pendingWithTime.updated = pendingTimes.max()
+                pendingWithTime.deadlineItemTime = deadlineTime
+            }
             let failure = Failure(count: nested("softwareupdate.failure-reason", "count").flatMap { Int($0) },
                                   reason: nested("softwareupdate.failure-reason", "reason"),
                                   timestamp: nested("softwareupdate.failure-reason", "timestamp"))

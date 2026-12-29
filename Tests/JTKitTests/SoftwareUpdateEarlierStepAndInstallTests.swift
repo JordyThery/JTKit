@@ -74,14 +74,15 @@ struct EarlierStepAndInstallTests {
         #expect(TargetRules.sameDeadline(reported: nil, reportedLocal: "2026-11-09T23:59:00", expected: expected))
     }
 
-    @Test("A lower pending version with another deadline stays what Jamf sent")
+    @Test("A lower pending version with another deadline: the rule’s version counts, the lower one is shown as an older pending version")
     func notAnEarlierStep() {
         let target = Self.target(Self.status(deadline: "2026-11-15 22:59:00 +0000"))
-        #expect(target.version == "26.7.2" && target.fromDevice && target.differsFromRule)
+        #expect(target.version == "26.7.3" && !target.fromDevice && target.deadlineLocal == "2026-11-23T23:59:00")
         #expect(target.earlierStepVersion == nil)
+        #expect(target.olderPending == OlderPending(version: "26.7.2", deadline: Sample.date("2026-11-15T22:59:00")))
         // not from a declaration: the rule stands, without a step
         let notification = Self.target(Self.status(reason: "notification"))
-        #expect(notification.version == "26.7.3" && notification.earlierStepVersion == nil)
+        #expect(notification.version == "26.7.3" && notification.earlierStepVersion == nil && notification.olderPending == nil)
     }
 
     @Test("Installing for more than 4 hours: flagged when the device checks in, said apart when it doesn’t")

@@ -15,6 +15,7 @@ typealias DeviceDetailText = SoftwareUpdateRules.DeviceDetailText
 typealias DeviceInput = SoftwareUpdateRules.DeviceInput
 typealias DeviceStatus = SoftwareUpdateRules.DeviceStatus
 typealias DeviceTarget = SoftwareUpdateRules.DeviceTarget
+typealias OlderPending = SoftwareUpdateRules.OlderPending
 typealias Finding = SoftwareUpdateRules.Finding
 typealias FirstPostings = SoftwareUpdateRules.FirstPostings
 typealias InspectContext = SoftwareUpdateRules.InspectContext

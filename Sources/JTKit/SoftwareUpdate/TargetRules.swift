@@ -74,6 +74,28 @@ extension SoftwareUpdateRules {
         case runsNewerRelease
     }
 
+    /// A version older than the target that a device still reports pending from
+    /// a declaration, when it isn’t known which declaration sent it (2.3.1): it
+    /// isn’t recognized as this Blueprint’s earlier step. Shown, never counted.
+    public nonisolated struct OlderPending: Sendable, Hashable, Codable {
+        public var version: String
+        /// Its deadline as the device reports it: a moment, or the device’s
+        /// local date-time when the report gave no offset.
+        public var deadline: Date?
+        public var deadlineLocal: String?
+        /// That deadline (plus the grace an install gets) has passed and it
+        /// isn’t installing. The device never counts as past it.
+        public var lapsed: Bool
+
+        /// Every stored property, in order, with the same defaults as the memberwise initializer.
+        public init(version: String, deadline: Date? = nil, deadlineLocal: String? = nil, lapsed: Bool = false) {
+            self.version = version
+            self.deadline = deadline
+            self.deadlineLocal = deadlineLocal
+            self.lapsed = lapsed
+        }
+    }
+
     /// The version one device is measured against, and from when.
     public nonisolated struct DeviceTarget: Sendable, Hashable, Codable {
         /// Nil when there is no target (unknown, or nothing this hardware can run).
@@ -139,7 +161,7 @@ extension SoftwareUpdateRules {
         public var earlierStepLocal: String?
         /// The step’s own deadline (plus the grace an install gets) has passed
         /// and it isn’t installing: the target stays the rule’s, and the device
-        /// counts as past the step’s deadline.
+        /// never counts as past the step’s deadline.
         public var earlierStepLapsed = false
         /// The device has the rule’s own version pending, but with the deadline
         /// of this Blueprint’s earlier step: Jamf moved the declaration to the
@@ -157,6 +179,10 @@ extension SoftwareUpdateRules {
         /// date-time when the report gave no offset.
         public var nextInstallAttempt: Date?
         public var nextInstallAttemptLocal: String?
+        /// A version older than the rule’s, pending from a declaration that
+        /// isn’t known to be this Blueprint’s. The rule’s version and deadline
+        /// count; this one is shown, not counted.
+        public var olderPending: OlderPending?
 
         public var osVersion: OSVersion? { version.flatMap(OSVersion.init) }
 
@@ -209,7 +235,8 @@ extension SoftwareUpdateRules {
             carriedDeadline: Date? = nil,
             carriedDeadlineLocal: String? = nil,
             nextInstallAttempt: Date? = nil,
-            nextInstallAttemptLocal: String? = nil
+            nextInstallAttemptLocal: String? = nil,
+            olderPending: OlderPending? = nil
         ) {
             self.version = version
             self.build = build
@@ -243,6 +270,7 @@ extension SoftwareUpdateRules {
             self.carriedDeadlineLocal = carriedDeadlineLocal
             self.nextInstallAttempt = nextInstallAttempt
             self.nextInstallAttemptLocal = nextInstallAttemptLocal
+            self.olderPending = olderPending
         }
     }
 
@@ -553,15 +581,17 @@ extension SoftwareUpdateRules {
         /// the same for every device of the Blueprint, so this is the
         /// Blueprint’s for devices that haven’t reported it. `moment`: the
         /// reported deadline as a moment, when it was written with an offset;
-        /// `reportedAt`: when the device reported it.
+        /// `reportedAt`: when the device reported that deadline.
         public static func reportedPosting(_ rule: DeviceTarget, status: JamfPro.SoftwareUpdateStatus?, block: JamfPlatform.SoftwareUpdateBlock?,
                                     catalog: AppleReleases.Catalog?, platform: AppleReleases.Platform, serverTimeZone: TimeZone,
                                     blueprintChanged: Date? = nil, timeZone: String? = nil) -> (posted: Date, moment: Date?, reportedAt: Date)? {
             guard !rule.namedByBlueprint, rule.unknown == nil, let version = rule.osVersion,
                   let status, let pending = status.pendingVersion, pending.osVersion.flatMap(OSVersion.init) == version,
-                  let reported = pending.updated.flatMap({ JamfPro.serverDate($0, timeZone: serverTimeZone) }) else { return nil }
+                  let reported = pending.updated.flatMap({ JamfPro.serverDate($0, timeZone: serverTimeZone) }),
+                  let deadlineReported = pending.deadlineUpdated.flatMap({ JamfPro.serverDate($0, timeZone: serverTimeZone) })
+            else { return nil }
             if let start = rule.activityFrom, reported < start { return nil }
-            if let blueprintChanged, reported <= blueprintChanged { return nil }
+            if let blueprintChanged, deadlineReported <= blueprintChanged { return nil }
             let local = reportedLocal(pending.targetLocalDateTime)
             let moment = reportedMoment(pending)?.date
             guard moment != nil || local != nil else { return nil }
@@ -571,7 +601,7 @@ extension SoftwareUpdateRules {
             }
             // two postings that give the same deadline are one; two deadlines can't be told apart
             guard Set(matching.map(\.deadline)).count == 1, let posted = matching.first?.posted else { return nil }
-            return (posted, moment, reported)
+            return (posted, moment, deadlineReported)
         }
 
         /// The posting date the Blueprint’s devices report Jamf counted from,
@@ -609,6 +639,12 @@ extension SoftwareUpdateRules {
         /// deadline: the rule’s from one of its posting dates (only a
         /// declaration sets one), or the device’s next install attempt.
         ///
+        /// For a Blueprint that follows Apple’s releases, a pending version
+        /// older than the rule’s is never the target (2.3.1): the rule’s
+        /// version and deadline count. It is kept to show, as this Blueprint’s
+        /// earlier step when it is recognized as one (below), otherwise as an
+        /// older pending version (`olderPending`).
+        ///
         /// `earlierStepDeadline` gives this Blueprint’s own deadline for a
         /// version (`ruleDeadline`): a pending version older than the rule’s,
         /// reported with that deadline, is this Blueprint’s earlier step (Jamf’s
@@ -638,7 +674,7 @@ extension SoftwareUpdateRules {
         /// one the Blueprint’s own devices reported for that version
         /// (`PostingBasis.reportedMinutes`), or one they reported for the
         /// rule’s version (Jamf moved the declaration on); otherwise it is
-        /// another pending version.
+        /// an older pending version (`olderPending`).
         ///
         /// A time reported for the rule’s version after the Blueprint’s
         /// deadline passed, that isn’t the rule’s deadline from any of the
@@ -701,15 +737,24 @@ extension SoftwareUpdateRules {
                 if window.contains(where: matches) { return true }
                 return awaitingSync && !window.isEmpty || movedOn()
             }
-            if !rule.namedByBlueprint, let ruleVersion = rule.osVersion, version < ruleVersion, isEarlierStep() {
+            // or an older version from a declaration that isn't known: the rule's version and
+            // deadline count all the same, and it isn't said to be this Blueprint's
+            if !rule.namedByBlueprint, let ruleVersion = rule.osVersion, version < ruleVersion {
                 // its own deadline as a moment: reported, or its local time in the device's zone (this Mac's for a Mac)
                 let due = moment?.date ?? deadlineDate(reportedLocal, timeZone: timeZone ?? TimeZone.current.identifier)
-                var target = rule
-                target.earlierStepVersion = version.description
-                target.earlierStepDeadline = moment?.date
-                target.earlierStepLocal = moment == nil ? reportedLocal : nil
-                target.earlierStepLapsed = status.installState != .installing
+                let lapsed = status.installState != .installing
                     && due.map { now >= $0.addingTimeInterval(installGrace) } == true
+                let local = moment == nil ? reportedLocal : nil
+                var target = rule
+                if isEarlierStep() {
+                    target.earlierStepVersion = version.description
+                    target.earlierStepDeadline = moment?.date
+                    target.earlierStepLocal = local
+                    target.earlierStepLapsed = lapsed
+                } else {
+                    target.olderPending = OlderPending(version: version.description, deadline: moment?.date,
+                                                       deadlineLocal: local, lapsed: lapsed)
+                }
                 return target
             }
             let release = catalog?.release(version, platform)
@@ -742,7 +787,8 @@ extension SoftwareUpdateRules {
             let posted = followsApple ? release.flatMap { release in
                 catalog.flatMap { basis(release, $0, model: model, boardID: boardID, known: known) }.flatMap { $0.source != .releaseDate ? $0.date : nil }
             } : nil
-            let reportedAt = pending.updated.flatMap { JamfPro.serverDate($0, timeZone: serverTimeZone) }
+            // when the deadline was reported, not the version: a Mac that reschedules rewrites only its deadline
+            let reportedAt = pending.deadlineUpdated.flatMap { JamfPro.serverDate($0, timeZone: serverTimeZone) }
             // a Mac writes UTC, so its minutes only match by the quarter hour: once the Blueprint's
             // devices have reported Jamf's deadline for this version, only those minutes are Jamf's
             // (a rescheduled time at :14, :29, :44 or :59 isn't)

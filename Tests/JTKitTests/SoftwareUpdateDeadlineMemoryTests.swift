@@ -173,12 +173,13 @@ struct DeadlineMemoryTests {
         // reported by the Blueprint's devices, seconds apart: this Blueprint's step, measured against 26.7.3
         let step = target(["2026-11-09T22:59:04"])
         #expect(step.version == "26.7.3" && step.earlierStepVersion == "26.7.2" && !step.fromDevice)
-        // nothing remembered: another pending version, even though the rule would have given that deadline
+        // nothing remembered: an older pending version, measured against 26.7.3 all the same, even though the rule would have given that deadline
         let none = target([])
-        #expect(none.earlierStepVersion == nil && none.fromDevice && none.version == "26.7.2" && none.differsFromRule)
+        #expect(none.earlierStepVersion == nil && !none.fromDevice && none.version == "26.7.3")
+        #expect(none.olderPending == OlderPending(version: "26.7.2", deadline: Sample.date("2026-11-09T22:59:11"), lapsed: true))
         // a quarter of an hour later has the same minutes modulo 15 (the old match): not the step
         let other = target(["2026-11-09T23:14:11"])
-        #expect(other.earlierStepVersion == nil && other.fromDevice)
+        #expect(other.earlierStepVersion == nil && other.version == "26.7.3" && other.olderPending?.version == "26.7.2")
     }
 
 }
