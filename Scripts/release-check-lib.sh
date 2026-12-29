@@ -47,7 +47,7 @@
 #
 # One release check per Mac at a time: a lock in state/ beside the
 # allow-list; a second check stops before it reads or changes anything.
-# UI tests outside a release check take the same lock through test-lock.sh.
+# A Mac app’s UI tests outside a release check take the same lock through test-lock.sh.
 #
 # A test selection passes only when it ran at least one test and, except the
 # unit tests (where live checks skip themselves), skipped none; a live step
