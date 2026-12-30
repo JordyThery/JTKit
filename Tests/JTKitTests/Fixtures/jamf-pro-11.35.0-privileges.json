@@ -22,60 +22,6 @@
     "Read Computers"
    ]
   },
-  "/preview/remote-administration-configurations": {
-   "get": [
-    "Read Remote Administration"
-   ]
-  },
-  "/preview/remote-administration-configurations/team-viewer": {
-   "post": [
-    "Create Remote Administration"
-   ]
-  },
-  "/preview/remote-administration-configurations/team-viewer/{configurationId}/sessions": {
-   "get": [
-    "Read Remote Administration"
-   ],
-   "post": [
-    "Create Remote Administration"
-   ]
-  },
-  "/preview/remote-administration-configurations/team-viewer/{configurationId}/sessions/{sessionId}": {
-   "get": [
-    "Read Remote Administration"
-   ]
-  },
-  "/preview/remote-administration-configurations/team-viewer/{configurationId}/sessions/{sessionId}/close": {
-   "post": [
-    "Update Remote Administration"
-   ]
-  },
-  "/preview/remote-administration-configurations/team-viewer/{configurationId}/sessions/{sessionId}/resend-notification": {
-   "post": [
-    "Update Remote Administration"
-   ]
-  },
-  "/preview/remote-administration-configurations/team-viewer/{configurationId}/sessions/{sessionId}/status": {
-   "get": [
-    "Read Remote Administration"
-   ]
-  },
-  "/preview/remote-administration-configurations/team-viewer/{id}": {
-   "delete": [
-    "Delete Remote Administration"
-   ],
-   "get": [
-    "Read Remote Administration"
-   ],
-   "patch": [
-    "Update Remote Administration"
-   ]
-  },
-  "/preview/remote-administration-configurations/team-viewer/{id}/status": {
-   "get": [
-    "Read Remote Administration"
-   ]
-  },
   "/self-service/branding/images": {
    "post": [
     "Update Self Service Branding Configuration"
@@ -126,6 +72,21 @@
    ],
    "put": [
     "Update Accounts"
+   ]
+  },
+  "/v1/action-logs": {
+   "get": [
+    "View Event Logs"
+   ]
+  },
+  "/v1/action-logs/{id}": {
+   "get": [
+    "View Event Logs"
+   ]
+  },
+  "/v1/action-logs/{id}/devices": {
+   "get": [
+    "View Event Logs"
    ]
   },
   "/v1/activation-code": {
@@ -568,24 +529,6 @@
     "Read Static Computer Groups"
    ]
   },
-  "/v1/computer-inventory-collection-settings": {
-   "get": [
-    "Read Computer Inventory Collection Settings"
-   ],
-   "patch": [
-    "Update Computer Inventory Collection Settings"
-   ]
-  },
-  "/v1/computer-inventory-collection-settings/custom-path": {
-   "post": [
-    "Create Custom Paths"
-   ]
-  },
-  "/v1/computer-inventory-collection-settings/custom-path/{id}": {
-   "delete": [
-    "Delete Custom Paths"
-   ]
-  },
   "/v1/computer-inventory/{id}/erase": {
    "post": [
     "Send Computer Remote Wipe Command"
@@ -821,6 +764,21 @@
     "Read Mobile Devices"
    ]
   },
+  "/v1/directory-cache/sync-status": {
+   "get": [
+    "Read LDAP Servers"
+   ]
+  },
+  "/v1/directory-cache/sync/group": {
+   "post": [
+    "Update LDAP Servers"
+   ]
+  },
+  "/v1/directory-cache/sync/user": {
+   "post": [
+    "Update LDAP Servers"
+   ]
+  },
   "/v1/distribution-points": {
    "get": [
     "Read Distribution Points"
@@ -991,6 +949,14 @@
   "/v1/gsx-connection/test": {
    "post": [
     "Read GSX Connection"
+   ]
+  },
+  "/v1/icon": {
+   "post": [
+    "Create Self Service Bookmarks",
+    "Update Self Service Bookmarks",
+    "Update Self Service",
+    "Update Mobile Device Self Service"
    ]
   },
   "/v1/impact-alert-notification-settings": {
@@ -1743,6 +1709,60 @@
     "Read Re-enrollment"
    ]
   },
+  "/v1/remote-administration-configurations": {
+   "get": [
+    "Read Remote Administration"
+   ]
+  },
+  "/v1/remote-administration-configurations/team-viewer": {
+   "post": [
+    "Create Remote Administration"
+   ]
+  },
+  "/v1/remote-administration-configurations/team-viewer/{configurationId}/sessions": {
+   "get": [
+    "Read Remote Administration"
+   ],
+   "post": [
+    "Create Remote Administration"
+   ]
+  },
+  "/v1/remote-administration-configurations/team-viewer/{configurationId}/sessions/{sessionId}": {
+   "get": [
+    "Read Remote Administration"
+   ]
+  },
+  "/v1/remote-administration-configurations/team-viewer/{configurationId}/sessions/{sessionId}/close": {
+   "post": [
+    "Update Remote Administration"
+   ]
+  },
+  "/v1/remote-administration-configurations/team-viewer/{configurationId}/sessions/{sessionId}/resend-notification": {
+   "post": [
+    "Update Remote Administration"
+   ]
+  },
+  "/v1/remote-administration-configurations/team-viewer/{configurationId}/sessions/{sessionId}/status": {
+   "get": [
+    "Read Remote Administration"
+   ]
+  },
+  "/v1/remote-administration-configurations/team-viewer/{id}": {
+   "delete": [
+    "Delete Remote Administration"
+   ],
+   "get": [
+    "Read Remote Administration"
+   ],
+   "patch": [
+    "Update Remote Administration"
+   ]
+  },
+  "/v1/remote-administration-configurations/team-viewer/{id}/status": {
+   "get": [
+    "Read Remote Administration"
+   ]
+  },
   "/v1/return-to-service": {
    "get": [
     "View Return To Service Configurations"
@@ -1907,6 +1927,14 @@
   "/v1/smtp-server/test": {
    "post": [
     "Read SMTP Server"
+   ]
+  },
+  "/v1/sso-flow-protocols": {
+   "get": [
+    "Read SSO Settings"
+   ],
+   "patch": [
+    "Update SSO Settings"
    ]
   },
   "/v1/sso/failover": {
@@ -2817,6 +2845,16 @@
     "Update SSO Settings"
    ]
   },
+  "/v2/user-sessions/active": {
+   "get": [
+    "Read Accounts"
+   ]
+  },
+  "/v2/user-sessions/count": {
+   "get": [
+    "Read Accounts"
+   ]
+  },
   "/v3/check-in": {
    "get": [
     "Read Computer Check-In"
@@ -3238,5 +3276,5 @@
    ]
   }
  },
- "source": "Jamf Pro API description (/api/schema/) of a Jamf Pro 11.33.1 cloud instance, read 2026-10-26 without signing in. The instance ran Jamf Pro 11.33.1 (read that day with Serial Number Reader); the description itself says only \"production\". Kept: each operation's x-required-privileges, nothing else."
+ "source": "Jamf Pro API description (/api/schema/) of a Jamf Pro 11.35.0 test instance, read 2026-12-30. The instance ran Jamf Pro 11.35.0 (read that day from v1/jamf-pro-version); the description itself says only \"production\". Kept: each operation's x-required-privileges, nothing else."
 }
