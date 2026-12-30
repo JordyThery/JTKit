@@ -5,7 +5,7 @@ import Testing
 @testable import JTKit
 import JTKitTestSupport
 
-// The fixes in 1.1.0 (ROADMAP "1.1.0", Part A). The Blueprint deploy
+// The fixes in 1.1.0 (see CHANGELOG, 1.1.0). The Blueprint deploy
 // fallback (A13) is tested with the other Blueprint calls in
 // JamfPlatformTests; the lookups with other characters (A10) also in
 // ABMTests, JamfProTests and MDMCommandTests.

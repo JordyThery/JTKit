@@ -3,7 +3,7 @@
 # notarizes and staples it, checks it and makes the zip for the GitHub release.
 #
 # Run it only when Jordy asked for this app by name in this conversation, after
-# his hand check (CLAUDE.md, “Releasing an app”). It uploads the app to Apple’s
+# his hand check (~/Developer/_rules/release-steps.md). It uploads the app to Apple’s
 # notary service and nothing else: no tag, no GitHub release, no App Store.
 #
 # From the app’s folder:
@@ -11,7 +11,8 @@
 #
 #   --app <name>       the app Jordy named; must be the built app’s name (“Checkpoint”)
 #   --version X.Y.Z    must be the built app’s CFBundleShortVersionString
-#   --zip <file name>  the zip’s name from the app’s CLAUDE.md
+#   --zip <file name>  the zip’s name from the app’s CLAUDE.md or its file in
+#                      ~/Developer/_rules/apps/
 #   --project <path>   the app’s .xcodeproj (default: the only one in this folder)
 #   --scheme <name>    default: the project’s name
 #   --archs <list>     the architectures the app must have, for example arm64 (optional)
