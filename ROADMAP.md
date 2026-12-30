@@ -8,9 +8,7 @@ What is planned. What has changed is in the [CHANGELOG](CHANGELOG.md).
 
 ## Planned
 
-- **Weekly vendor-update report:** a run outside Xcode that checks Jamf, Microsoft and Apple for API and product changes that affect the apps, and writes a short report.
 - **A “new JTKit app” skill:** creates a new app set up to the standards (About, Settings, updater, connections, activity log, demo mode, release check, CLAUDE.md, LICENSE, .gitignore, build-number script) and adds it to `Apps.xcworkspace`.
-- **Checkpoint: Lock Computer for Apple Business back:** `AppleBusinessCommands.offersLock` goes back on, with README, docs and CHANGELOG, only after a hand check through Checkpoint shows where Apple Business keeps the unlock PIN.
 
 ## Open candidates
 
