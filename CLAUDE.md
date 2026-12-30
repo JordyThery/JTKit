@@ -107,7 +107,7 @@ Open `~/Developer/Apps.xcworkspace`. Because JTKit is in that workspace as a loc
 - No interruptive command ever goes to the Mac the release check runs on. An unattended run never sends one. The serial prompt isn’t built yet, so today every interruptive command is refused and listed under “Refused requests” in the report.
 - A public data host the allow-list names (`publicHosts`) gets a GET without credentials or cookies, nothing else.
 - Never ask for secrets in chat and never print them. Credentials come from the login Keychain: the apps’ saved connections, or `release-check-setup.sh`, which asks in Terminal with hidden input.
-- Jamf Deployer’s live check keeps OpenTofu’s state and its store in a temporary folder and never pushes in Team Mode. It only reads the Day 0 checks and never changes a tenant-wide setting.
+- Jamf Deployer’s live check keeps OpenTofu’s state and its store in a temporary folder and never pushes in Team Mode. It only reads the Day 0 checks. The routine release check never changes a tenant-wide setting. Only a live test that the owner asks for by name may change one, only on the two test tenants (jamf-test-a and jamf-test-b), and it saves the setting first and restores it afterwards.
 - Jamf Migrator’s live check migrates only the objects the check made, and never runs Delete mode or Wipe. Intune Deployer’s never assigns to All Devices.
 
 ## Versions and documentation
@@ -116,11 +116,3 @@ Open `~/Developer/Apps.xcworkspace`. Because JTKit is in that workspace as a loc
 - The CHANGELOG is for developers using the package and the record of each version: what changed and what an app must do.
 - The README is public and describes the package to other developers. When a change makes a statement in it untrue (products, areas, principles, requirements), update it in the same commit.
 - What is planned: `ROADMAP.md`.
-
-## Releasing an app
-
-Moved to `~/Developer/_rules/release-steps.md` (steps, signing, uploads) and `~/Developer/_rules/release-gate.md` (what comes before a release).
-
-## Releasing JTKit
-
-Moved to `~/Developer/_rules/release-steps.md`.
