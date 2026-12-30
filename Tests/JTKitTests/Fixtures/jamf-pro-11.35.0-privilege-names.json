@@ -1,5 +1,5 @@
 {
- "source": "Jamf Pro 11.33.1",
+ "source": "Jamf Pro 11.35.0",
  "privileges": [
   "Access Management Setting Read",
   "Access Management Setting Update",
@@ -525,6 +525,10 @@
   "compliance-benchmarks delete",
   "compliance-benchmarks read",
   "compliance-benchmarks update",
-  "declaration-reporting read"
+  "declaration-reporting read",
+  "mms-token-management create",
+  "mms-token-management delete",
+  "mms-token-management read",
+  "mms-token-management update"
  ]
 }

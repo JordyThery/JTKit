@@ -257,11 +257,11 @@ struct SecretPasteboardTests {
 @Suite("The privilege table against Jamf Pro’s API description")
 struct PrivilegeTableTests {
 
-    /// `x-required-privileges` per path and method, from Jamf Pro 11.33.1
-    /// (Fixtures/jamf-pro-11.33.1-privileges.json; see its "source").
+    /// `x-required-privileges` per path and method, from Jamf Pro 11.35.0
+    /// (Fixtures/jamf-pro-11.35.0-privileges.json; see its "source").
     static let description: [String: [String: [String]]] = {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/jamf-pro-11.33.1-privileges.json")
+            .appendingPathComponent("Fixtures/jamf-pro-11.35.0-privileges.json")
         struct File: Decodable { let paths: [String: [String: [String]]] }
         return (try? JSONDecoder().decode(File.self, from: Data(contentsOf: url)).paths) ?? [:]
     }()
@@ -287,9 +287,6 @@ struct PrivilegeTableTests {
         "View License Serial": "deprecated: Jamf Pro names it View License Serial Numbers",
         "View License Serial Numbers": "Classic API (licensed software's serial numbers)",
         "Send Blank Push": "deprecated: not a Jamf Pro privilege",
-        "Create Self Service Bookmarks": "POST /v1/icon (any one of four), from Jamf Pro 11.35.0's description; no icon path in this one",
-        "Update Self Service Bookmarks": "POST /v1/icon (any one of four), from Jamf Pro 11.35.0's description; no icon path in this one",
-        "Update Mobile Device Self Service": "POST /v1/icon (any one of four), from Jamf Pro 11.35.0's description; no icon path in this one",
     ]
 
     /// Table entries for objects only the Classic API serves (JamfMigrator
@@ -374,12 +371,12 @@ struct PrivilegeTableTests {
         "Delete Webhooks",
     ]
 
-    /// Every privilege name Jamf Pro 11.33.1 offers for an API role
-    /// (Fixtures/jamf-pro-11.33.1-privilege-names.json, read from a test
-    /// instance’s `GET api/v1/api-role-privileges` on 2026-10-26; names only).
+    /// Every privilege name Jamf Pro 11.35.0 offers for an API role
+    /// (Fixtures/jamf-pro-11.35.0-privilege-names.json, read from a test
+    /// instance’s `GET api/v1/api-role-privileges` on 2026-12-30; names only).
     static let privilegeNames: Set<String> = {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/jamf-pro-11.33.1-privilege-names.json")
+            .appendingPathComponent("Fixtures/jamf-pro-11.35.0-privilege-names.json")
         struct File: Decodable { let privileges: [String] }
         return Set((try? JSONDecoder().decode(File.self, from: Data(contentsOf: url)).privileges) ?? [])
     }()
@@ -409,9 +406,9 @@ struct PrivilegeTableTests {
 
     @Test("Every privilege in the table is one Jamf Pro offers for an API role")
     func privilegeList() {
-        #expect(Self.privilegeNames.count == 525)
+        #expect(Self.privilegeNames.count == 529)
         for name in Self.table where !Self.deprecated.contains(name) {
-            #expect(Self.privilegeNames.contains(name), "“\(name)” isn’t a Jamf Pro 11.33.1 privilege: renamed or misspelt?")
+            #expect(Self.privilegeNames.contains(name), "“\(name)” isn’t a Jamf Pro 11.35.0 privilege: renamed or misspelt?")
         }
     }
 
@@ -431,7 +428,7 @@ struct PrivilegeTableTests {
     func table() {
         for name in Self.table {
             #expect(Self.everyListed.contains(name) || Self.notInDescription[name] != nil || Self.classicOnly.contains(name),
-                    "“\(name)” isn’t in Jamf Pro 11.33.1’s API description: renamed?")
+                    "“\(name)” isn’t in Jamf Pro 11.35.0’s API description: renamed?")
         }
         for name in Array(Self.notInDescription.keys) + Self.classicOnly {
             #expect(!Self.everyListed.contains(name), "“\(name)” is in the description now: remove it from the exceptions")
@@ -515,7 +512,7 @@ struct PrivilegeTableTests {
         #expect(requests.count > 40)
         for request in requests {
             guard let listed = Self.listed(path: request.path, method: request.method) else {
-                Issue.record("\(request.method) \(request.path) isn’t in Jamf Pro 11.33.1’s API description")
+                Issue.record("\(request.method) \(request.path) isn’t in Jamf Pro 11.35.0’s API description")
                 continue
             }
             if listed.isEmpty { continue }
